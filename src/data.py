@@ -8,11 +8,15 @@
 
 # src/data.py
 
-###################################
-# From the WANDA Repo lib/data.py #
-###################################
+import urllib as url
+import zipfile, os
 import random, torch
 import numpy as np
+from datasets import load_dataset
+
+SST = "https://dl.fbaipublicfiles.com/glue/data/SST-2.zip"
+
+DATA_OPTIONS = ["SST-2", "C4", "Wikitext-2"]
 
 # Set seed for reproducibility
 def set_seed(seed):
@@ -23,6 +27,40 @@ def set_seed(seed):
 class TokenizerWrapper:
     def __init__(self, input_ids):
         self.input_ids = input_ids
+
+def get_sst2(nsamples, seed, seqlen, tokenizer):
+
+    # Get the SST-2 dataset
+    data_file = "SST.zip"
+    data_dir =  "SST-2/"
+    os.mkdir(data_dir)
+
+    url.urlretrieve(SST, data_file)
+    with zipfile.ZipFile(data_file) as zip_ref:
+            zip_ref.extractall(data_dir)
+    os.remove(data_file)
+
+    # Load the train and test datasets
+    traindata = load_dataset("SST-2/train.tsv")
+    testdata = load_dataset("SST-2/dev.tsv")
+
+    # Tokenize the dataset
+    trainenc = tokenizer(" ".join(traindata['text']), return_tensors='pt')
+    testenc = tokenizer("\n\n".join(testdata['text']), return_tensors='pt')
+
+    # Generate samples from training set
+    random.seed(seed)
+    trainloader = []
+    for _ in range(nsamples):
+        i = random.randint(0, trainenc.input_ids.shape[1] - seqlen - 1)
+        j = i + seqlen
+        inp = trainenc.input_ids[:, i:j]
+        tar = inp.clone()
+        tar[:, :-1] = -100
+        trainloader.append((inp, tar))
+    return trainloader, testenc
+
+# Wrapper for tokenized input IDs
 
 # Load and process wikitext2 dataset
 def get_wikitext2(nsamples, seed, seqlen, tokenizer):
@@ -73,6 +111,12 @@ def get_c4(nsamples, seed, seqlen, tokenizer):
     valenc = valenc.input_ids[:, :(256 * seqlen)]
     valenc = TokenizerWrapper(valenc)
     return trainloader, valenc
+
+###################################
+# From the WANDA Repo lib/data.py #
+###################################
+
+
 
 
 # Function to select the appropriate loader based on dataset name

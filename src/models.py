@@ -1,8 +1,53 @@
-# Load model
+from torch import nn
+from torch import Device
+from transformers import DistilBertForSequenceClassification, AutoTokenizer
 
-# Get pruneable layers (See find_layers() in Wanda repo)
+MODEL_NAME = "distilbert-base-uncased"
+
+# Load model (DistilBERT)
+def load_model(name=MODEL_NAME, device: Device=None):
+    model = DistilBertForSequenceClassification.from_pretrained(name, num_labels=2)
+
+    if device is not None:
+        model = model.to(device)
+
+    return model
 
 # Get attention layers
+def get_attention_layers(model: DistilBertForSequenceClassification):
+    layers = {}
+
+    model_layers = model.distilbert.transformer.layer
+
+    for index, m_layer in enumerate(model_layers):
+
+        attention = m_layer.attention
+        for layer_name in ("q_lin", "k_lin", "v_lin", "out_lin"):
+                name = f"distilbert.transformer.layer.{index}.attention.{layer_name}"
+    
+                layers[name] = getattr(attention, layer_name)
+    
+    return layers
 
 # Get forward feed network (ffn) layers
+def get_ffn_layers(model: DistilBertForSequenceClassification):
+    layers = {}
+    model_layers = model.distilbert.transformer.layer
 
+    for index, m_layer in enumerate(model_layers):
+        ffn = m_layer.ffn
+        for layer_name in ("lin1", "lin2"):
+            name = f"distilbert.transformer.layer.{index}.ffn.{layer_name}"
+            layers[name] = getattr(ffn, layer_name)
+    
+    return layers
+
+
+# Get pruneable layers (See find_layers() in Wanda repo)
+def get_prunable_layers(model: DistilBertForSequenceClassification):
+    layers = {}
+
+    layers.update(get_attention_layers(model))
+    layers.update(get_ffn_layers(model))
+
+    return layers
