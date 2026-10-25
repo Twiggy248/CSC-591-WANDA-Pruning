@@ -8,164 +8,76 @@
 
 # src/data.py
 
-################
-# Example Code #
-################
+###################################
+# From the WANDA Repo lib/data.py #
+###################################
+import random, torch
+import numpy as np
 
-from datasets import load_dataset, DatasetDict
-from torch.utils.data import DataLoader
-from transformers import DataCollatorWithPadding
+# Set seed for reproducibility
+def set_seed(seed):
+    np.random.seed(seed)
+    torch.random.manual_seed(seed)
 
+# Wrapper for tokenized input IDs
+class TokenizerWrapper:
+    def __init__(self, input_ids):
+        self.input_ids = input_ids
 
-def load_sst2() -> DatasetDict:
-    """
-    Load the GLUE SST-2 dataset.
-    """
-    return load_dataset("glue", "sst2")
+# Load and process wikitext2 dataset
+def get_wikitext2(nsamples, seed, seqlen, tokenizer):
+    # Load train and test datasets
+    traindata = load_dataset('wikitext', 'wikitext-2-raw-v1', split='train')
+    testdata = load_dataset('wikitext', 'wikitext-2-raw-v1', split='test')
 
+    # Encode datasets
+    trainenc = tokenizer(" ".join(traindata['text']), return_tensors='pt')
+    testenc = tokenizer("\n\n".join(testdata['text']), return_tensors='pt')
 
-def split_training_and_calibration(train_dataset, calibration_size=256, seed=42):
-    """
-    Split the original SST-2 training set into one for fine-tuning, and one for calibration
-    """
+    # Generate samples from training set
+    random.seed(seed)
+    trainloader = []
+    for _ in range(nsamples):
+        i = random.randint(0, trainenc.input_ids.shape[1] - seqlen - 1)
+        j = i + seqlen
+        inp = trainenc.input_ids[:, i:j]
+        tar = inp.clone()
+        tar[:, :-1] = -100
+        trainloader.append((inp, tar))
+    return trainloader, testenc
 
-    if calibration_size <= 0:
-        raise ValueError("calibration_size must be greater than 0.")
+# Load and process c4 dataset
+def get_c4(nsamples, seed, seqlen, tokenizer):
+    # Load train and validation datasets
+    traindata = load_dataset('allenai/c4', 'allenai--c4', data_files={'train': 'en/c4-train.00000-of-01024.json.gz'}, split='train')
+    valdata = load_dataset('allenai/c4', 'allenai--c4', data_files={'validation': 'en/c4-validation.00000-of-00008.json.gz'}, split='validation')
 
-    if calibration_size >= len(train_dataset):
-        raise ValueError(
-            "calibration_size must be smaller than the training dataset."
-        )
+    # Generate samples from training set
+    random.seed(seed)
+    trainloader = []
+    for _ in range(nsamples):
+        while True:
+            i = random.randint(0, len(traindata) - 1)
+            trainenc = tokenizer(traindata[i]['text'], return_tensors='pt')
+            if trainenc.input_ids.shape[1] > seqlen:
+                break
+        i = random.randint(0, trainenc.input_ids.shape[1] - seqlen - 1)
+        j = i + seqlen
+        inp = trainenc.input_ids[:, i:j]
+        tar = inp.clone()
+        tar[:, :-1] = -100
+        trainloader.append((inp, tar))
 
-    split = train_dataset.train_test_split(
-        test_size=calibration_size,
-        seed=seed,
-        shuffle=True,
-    )
-
-    training_dataset = split["train"]
-    calibration_dataset = split["test"]
-
-    return training_dataset, calibration_dataset
-
-
-def tokenize_dataset(dataset, tokenizer, max_length=128):
-    """
-    Tokenize provided dataset
-    """
-
-    def tokenize_batch(batch):
-        return tokenizer(
-            batch["sentence"],
-            truncation=True,
-            max_length=max_length,
-        )
-
-    tokenized_dataset = dataset.map(
-        tokenize_batch,
-        batched=True,
-    )
-
-    # Hugging Face models expect the training target under "labels".
-    if "label" in tokenized_dataset.column_names:
-        tokenized_dataset = tokenized_dataset.rename_column(
-            "label",
-            "labels",
-        )
-
-    # These columns are no longer required by the model.
-    columns_to_remove = []
-
-    if "sentence" in tokenized_dataset.column_names:
-        columns_to_remove.append("sentence")
-
-    if "idx" in tokenized_dataset.column_names:
-        columns_to_remove.append("idx")
-
-    if columns_to_remove:
-        tokenized_dataset = tokenized_dataset.remove_columns(
-            columns_to_remove
-        )
-
-    return tokenized_dataset
+    # Prepare validation dataset
+    valenc = tokenizer(' '.join(valdata[:1100]['text']), return_tensors='pt')
+    valenc = valenc.input_ids[:, :(256 * seqlen)]
+    valenc = TokenizerWrapper(valenc)
+    return trainloader, valenc
 
 
-def prepare_sst2(tokenizer, calibration_size=256, max_length=128, seed=42):
-    """
-    Load, split, and tokenize SST-2. Resulting datasets are train (fine-tune), calibration, and validation
-    """
-
-    dataset = load_sst2()
-
-    training_dataset, calibration_dataset = (
-        split_training_and_calibration(
-            dataset["train"],
-            calibration_size=calibration_size,
-            seed=seed,
-        )
-    )
-
-    training_dataset = tokenize_dataset(
-        training_dataset,
-        tokenizer,
-        max_length=max_length,
-    )
-
-    calibration_dataset = tokenize_dataset(
-        calibration_dataset,
-        tokenizer,
-        max_length=max_length,
-    )
-
-    validation_dataset = tokenize_dataset(
-        dataset["validation"],
-        tokenizer,
-        max_length=max_length,
-    )
-
-    return {
-        "train": training_dataset,
-        "calibration": calibration_dataset,
-        "validation": validation_dataset,
-    }
-
-
-def create_dataloaders(datasets, tokenizer, train_batch_size=32, calibration_batch_size=16, evaluation_batch_size=64):
-    """
-    Create PyTorch DataLoaders for the prepared datasets.
-
-    Dynamic padding is used so sequences are padded only to the longest
-    sequence within each batch.
-    """
-
-    collator = DataCollatorWithPadding(
-        tokenizer=tokenizer,
-        return_tensors="pt",
-    )
-
-    train_loader = DataLoader(
-        datasets["train"],
-        batch_size=train_batch_size,
-        shuffle=True,
-        collate_fn=collator,
-    )
-
-    calibration_loader = DataLoader(
-        datasets["calibration"],
-        batch_size=calibration_batch_size,
-        shuffle=False,
-        collate_fn=collator,
-    )
-
-    validation_loader = DataLoader(
-        datasets["validation"],
-        batch_size=evaluation_batch_size,
-        shuffle=False,
-        collate_fn=collator,
-    )
-
-    return {
-        "train": train_loader,
-        "calibration": calibration_loader,
-        "validation": validation_loader,
-    }
+# Function to select the appropriate loader based on dataset name
+def get_loaders(name, nsamples=128, seed=0, seqlen=2048, tokenizer=None):
+    if 'wikitext2' in name:
+        return get_wikitext2(nsamples, seed, seqlen, tokenizer)
+    if "c4" in name:
+        return get_c4(nsamples, seed, seqlen, tokenizer)
