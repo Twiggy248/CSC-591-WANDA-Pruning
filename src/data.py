@@ -6,8 +6,6 @@
 
 # Create eval loader
 
-# src/data.py
-
 import urllib as url
 import zipfile, os
 import random, torch
@@ -17,6 +15,11 @@ from datasets import load_dataset
 SST = "https://dl.fbaipublicfiles.com/glue/data/SST-2.zip"
 
 DATA_OPTIONS = ["SST-2", "C4", "Wikitext-2"]
+
+# Data Option Descriptions
+#   1. SST-2: Single-sentences with a binary sentiment label (positive vs negative)
+#   2: C4: Dataset from Webcrawlers, preprocessed in text corpi
+#   3: Wikitext-2: Datatset from Verified Good and Featured Wikipedia articles
 
 # Set seed for reproducibility
 def set_seed(seed):
@@ -112,16 +115,17 @@ def get_c4(nsamples, seed, seqlen, tokenizer):
     valenc = TokenizerWrapper(valenc)
     return trainloader, valenc
 
-###################################
-# From the WANDA Repo lib/data.py #
-###################################
-
-
-
 
 # Function to select the appropriate loader based on dataset name
 def get_loaders(name, nsamples=128, seed=0, seqlen=2048, tokenizer=None):
+    """
+    Get the loaders for the specified dataset
+
+    Adapated from the original WADNA Repoistory code
+    """
     if 'wikitext2' in name:
         return get_wikitext2(nsamples, seed, seqlen, tokenizer)
     if "c4" in name:
         return get_c4(nsamples, seed, seqlen, tokenizer)
+    if "sst2" in name:
+        return get_sst2(nsamples, seed, seqlen, tokenizer)
