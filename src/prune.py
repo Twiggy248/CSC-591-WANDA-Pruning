@@ -1,5 +1,6 @@
 import torch
 import torch.nn as nn
+import pandas as pd
 from .data import get_loaders
 
 # Adapted from the WANDA Repo
@@ -48,24 +49,55 @@ class WrappedGPT:
         # Calculates the squared L2 norm for each input feature
         self.scaler_row += torch.norm(inp, p=2, dim=1) ** 2  / self.nsamples
 
-# High-level program for pruning a model
 
-def prune_model_uniform(model, activation_norms, sparsity):
-    pass
+def check_model_sparsity(model, output):
+    """
+    Calculates the sparsity of a model and each of its layers
+    Adapted from the check_sparsity function from the WANDA repo
+    """
 
-def prune_model_layerwise(model, activation_norms, sparsity_map):
-    pass
+    use_cache = model.config.use_cache 
+    model.config.use_cache = False 
 
-# See check_sparsity.py in WANDA repo
-def calculate_model_sparsity(model, target_layers):
-    pass
+    layers = model.model.layers
+    count = 0 
+    total_params = 0
 
-# From the WANDA Repo
-# To be adapted to the project
+    # TODO: Open the output file for the current model
+
+    # Calculate the sparsity for each layer
+    for i in range(len(layers)):
+        layer = layers[i]
+        subset = find_layers(layer)
+
+        sub_count = 0
+        sub_params = 0
+        for name in subset:
+            W = subset[name].weight.data
+            count += (W==0).sum().item()
+            total_params += W.numel()
+
+            sub_count += (W==0).sum().item()
+            sub_params += W.numel()
+        
+        sparsity = float(sub_count)/sub_params
+
+        # TODO: Save the current layer sparsity to the output file
+
+        print(f"layer {i} sparsity {sparsity:.6f}")
+
+    model_sparsity = float(count)/total_params
+
+    # TODO: Save the total model sparsity
+    
+    model.config.use_cache = use_cache 
+    return model_sparsity
+
 
 def find_layers(module, layers=[nn.Linear], name=''):
     """
     Recursively find the layers of a certain type in a module.
+    From the WANDA Repo
 
     Args:
         module (nn.Module): PyTorch module.
@@ -86,26 +118,91 @@ def find_layers(module, layers=[nn.Linear], name=''):
 
 
 def prune_magnitude(args, model, tokenizer, device=torch.device("cuda:0"), prune_n=0, prune_m=0):
+    """
+    Performs Magnitude Pruning on a Model
+    Adapted from prune_magnitude from the WANDA Repo
+    """
+
     layers = model.model.layers 
 
+    # Go through each layer to prune
     for i in range(len(layers)):
         layer = layers[i]
         subset = find_layers(layer)
 
         for name in subset:
+
+            # Get the weight matrix for the sublayer
             W = subset[name].weight.data 
             W_metric = torch.abs(W)
+
+            # Structured N:M Sparsity, where at most N out of every M continiguous weights to be non-zero (See Section 3, Page 4)
             if prune_n != 0:
                 W_mask = (torch.zeros_like(W)==1)
                 for ii in range(W_metric.shape[1]):
                     if ii % prune_m == 0:
                         tmp = W_metric[:,ii:(ii+prune_m)].float()
                         W_mask.scatter_(1,ii+torch.topk(tmp, prune_n,dim=1, largest=False)[1], True)
+            
+            # Unstructured Sparsity
             else:
                 thresh = torch.sort(W_metric.flatten().cuda())[0][int(W.numel()*args.sparsity_ratio)].cpu()
                 W_mask = (W_metric<=thresh)
 
+            # Apply the mask such that all weights determined to be under the thresehold, are now 0
             W[W_mask] = 0
+
+
+# From the WANDA Repo
+# To be adapted to the project
+
+def prepare_calibration_input(model, dataloader, device):
+    use_cache = model.config.use_cache
+    model.config.use_cache = False
+    layers = model.model.layers
+
+    # dev = model.hf_device_map["model.embed_tokens"]
+    if "model.embed_tokens" in model.hf_device_map:
+        device = model.hf_device_map["model.embed_tokens"]
+
+    dtype = next(iter(model.parameters())).dtype
+    inps = torch.zeros((128, model.seqlen, model.config.hidden_size), dtype=dtype, device=device)
+    inps.requires_grad = False
+    cache = {'i': 0, 'attention_mask': None, "position_ids": None}
+
+    class Catcher(nn.Module):
+        def __init__(self, module):
+            super().__init__()
+            self.module = module
+        def forward(self, inp, **kwargs):
+            inps[cache['i']] = inp
+            cache['i'] += 1
+            cache['attention_mask'] = kwargs['attention_mask']
+            cache['position_ids'] = kwargs['position_ids']
+            raise ValueError
+    layers[0] = Catcher(layers[0])
+    for batch in dataloader:
+        try:
+            model(batch[0].to(device))
+        except ValueError:
+            pass 
+    layers[0] = layers[0].module
+
+    outs = torch.zeros_like(inps)
+    attention_mask = cache['attention_mask']
+    position_ids = cache['position_ids']
+    model.config.use_cache = use_cache
+
+    return inps, outs, attention_mask, position_ids 
+
+def return_given_alpha(alpha, sort_res, W_metric, tmp_metric, sum_before):
+    thres_cumsum = sum_before * alpha 
+    sort_mask = tmp_metric <= thres_cumsum.reshape((-1,1))
+    thres = torch.gather(sort_res[0], dim=1, index=sort_mask.sum(dim=1, keepdims=True)-1)
+    W_mask = (W_metric <= thres)
+    cur_sparsity = (W_mask==True).sum() / W_mask.numel()
+    return W_mask, cur_sparsity
+
 
 def prune_wanda(args, model, tokenizer, device=torch.device("cuda:0"), prune_n=0, prune_m=0):
     use_cache = model.config.use_cache 
