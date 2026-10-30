@@ -1,11 +1,3 @@
-# Create task dataset
-
-# Create Train Loader
-
-# Create Calibration Loader
-
-# Create eval loader
-
 import urllib as url
 import zipfile, os
 import random, torch
