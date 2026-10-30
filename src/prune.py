@@ -3,6 +3,114 @@ import torch.nn as nn
 import pandas as pd
 from .data import get_loaders
 
+
+class WrappedBERT:
+    """
+    Wraps a BERT-like model layer to collect input activation values 
+
+    Adapted from the Original WrappedGPT class in the WANDA Pruning Repository
+    """
+
+    def __init__(self, layer):
+
+        # The GPT layer being wrapped
+        self.layer = layer
+
+        # Initalize the activation matrix
+        self.scaler_row = torch.zeros((layer.weight.data.shape[1]), device=self.layer.weight.device)
+        
+        # Number of calibration samples processed
+        self.nsamples = 0
+
+    def add_batch(self, inp, attention_mask=None):
+
+        # Standarize the dimensions
+        if len(inp.shape) == 2:
+            # Need shape to be (batch_size, input_features, output_features) to pull out batch_size
+            inp = inp.unsqueeze(0)
+
+        # Reshape input features for linear layers
+        if isinstance(self.layer, nn.Linear):
+            if len(inp.shape) == 3:
+                # Combine batch and sequence dimensions, such that rows are tokens and columns are input features
+                inp = inp.reshape((-1, inp.shape[-1]))
+
+            # Remove padded tokens from the calibration input
+            if attention_mask is not None:
+                # Flatten the attention mask to match the token dimension
+                attention_mask = attention_mask.reshape(-1).bool()
+
+                # Retain only tokens marked as valid by the attention mask
+                inp = inp[attention_mask]
+            
+            # Transpose such that Rows = Input features & Columns = tokens
+            inp = inp.t()
+
+        # Number of valid tokens in the current batch
+        batch_size = inp.shape[1]
+
+        # Rescale to account for new batch
+        self.scaler_row *= self.nsamples / (self.nsamples+batch_size)
+
+        # Update with batch size
+        self.nsamples += batch_size
+
+        inp = inp.type(torch.float32)
+
+        # Calculates the squared L2 norm for each input feature
+        self.scaler_row += torch.norm(inp, p=2, dim=1) ** 2  / self.nsamples
+
+
+def check_bert_sparsity(model, output):
+    """
+    Calculates the sparsity of a model and each of its layers
+    Adapted from the check_sparsity function from the WANDA repo
+    """
+
+    use_cache = model.config.use_cache 
+    model.config.use_cache = False 
+
+    blocks = model.distilbert.transformer.layer
+
+    count = 0 
+    total_params = 0
+
+    # TODO: Open the output file for the current model
+
+    # Calculate the sparsity for each layer
+    for i in range(len(blocks)):
+        block = blocks[i]
+        layers = find_layers(block)
+
+        sub_count = 0
+        sub_params = 0
+        for name in layers:
+            W = layers[name].weight.data
+            W_count = (W==0).sum().item()
+            W_params += W.numel()
+
+            count += W_count
+            sub_count += W_count
+            total_params += W_params
+            sub_params += W_params
+        
+        sparsity = float(sub_count)/sub_params
+
+        # TODO: Save the current layer sparsity to the output file
+
+        print(f"layer {i} sparsity {sparsity:.6f}")
+
+    model_sparsity = float(count)/total_params
+
+    # TODO: Save the total model sparsity
+    
+    model.config.use_cache = use_cache 
+    return model_sparsity
+
+
+
+
+
 # Adapted from the WANDA Repo
 class WrappedGPT:
     """
