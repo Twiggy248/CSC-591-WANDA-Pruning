@@ -59,11 +59,14 @@ def get_sst2(nsamples, seed, seqlen, tokenizer):
 
 # Load and process wikitext2 dataset
 def get_wikitext2(nsamples, seed, seqlen, tokenizer):
+
+    # TODO: Should we randomize which shard of the C4 dataset is loaded for training/validation?
+    # TODO: Check the dataset name to verify it is not outdated
     # Load train and test datasets
     traindata = load_dataset('wikitext', 'wikitext-2-raw-v1', split='train')
     testdata = load_dataset('wikitext', 'wikitext-2-raw-v1', split='test')
 
-    # Encode datasets
+    # Tokenize the datasets
     trainenc = tokenizer(" ".join(traindata['text']), return_tensors='pt')
     testenc = tokenizer("\n\n".join(testdata['text']), return_tensors='pt')
 
@@ -79,21 +82,42 @@ def get_wikitext2(nsamples, seed, seqlen, tokenizer):
         trainloader.append((inp, tar))
     return trainloader, testenc
 
-# Load and process c4 dataset
+
 def get_c4(nsamples, seed, seqlen, tokenizer):
+    """
+    Loads the calibration and validation data from the C4 Dataset
+
+    Adapted from the WANDA Repo
+    
+    :param nsamples: Number of Calibration Samples to generate
+    :param seed: Random seed for reproducibility
+    :param seqlen: Number of tokens for each calibration sample
+    :param tokenizer: Tokenizer used for converting text into tokens
+    """
+
+    # TODO: Should we randomize which shard of the C4 dataset is loaded for training/validation?
+    # TODO: Check the dataset name to verify it is not outdated
     # Load train and validation datasets
     traindata = load_dataset('allenai/c4', 'allenai--c4', data_files={'train': 'en/c4-train.00000-of-01024.json.gz'}, split='train')
     valdata = load_dataset('allenai/c4', 'allenai--c4', data_files={'validation': 'en/c4-validation.00000-of-00008.json.gz'}, split='validation')
 
-    # Generate samples from training set
     random.seed(seed)
     trainloader = []
+
+    # Generate samples from training set
     for _ in range(nsamples):
+
+        # Find a long enough document
         while True:
+            # Select a random document and tokenize
             i = random.randint(0, len(traindata) - 1)
             trainenc = tokenizer(traindata[i]['text'], return_tensors='pt')
+
+            # If the document has more tokens than the sequence length, exit the search loop
             if trainenc.input_ids.shape[1] > seqlen:
                 break
+
+        # Extract a sequence of the desire length from the document
         i = random.randint(0, trainenc.input_ids.shape[1] - seqlen - 1)
         j = i + seqlen
         inp = trainenc.input_ids[:, i:j]
@@ -113,7 +137,7 @@ def get_loaders(name, nsamples=128, seed=0, seqlen=2048, tokenizer=None):
     """
     Get the loaders for the specified dataset
 
-    Adapated from the original WADNA Repoistory code
+    Adapted from the original WANDA Repoistory code
     """
     if 'wikitext2' in name:
         return get_wikitext2(nsamples, seed, seqlen, tokenizer)
