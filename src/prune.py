@@ -61,9 +61,9 @@ class WrappedBERT:
         self.scaler_row += torch.norm(inp, p=2, dim=1) ** 2  / self.nsamples
 
 
-def check_bert_sparsity(model, output):
+def check_model_sparsity(model, output):
     """
-    Calculates the sparsity of a model and each of its layers
+    Calculates the sparsity of a BERT model and each of its layers
     Adapted from the check_sparsity function from the WANDA repo
     """
 
@@ -107,101 +107,6 @@ def check_bert_sparsity(model, output):
     model.config.use_cache = use_cache 
     return model_sparsity
 
-
-
-
-
-# Adapted from the WANDA Repo
-class WrappedGPT:
-    """
-    Wraps GPT Layer to collect input activation values 
-
-    Adapted from the Original WANDA Pruning Repository
-    """
-
-    def __init__(self, layer):
-
-        # The GPT layer being wrapped
-        self.layer = layer
-
-        # Initalize the activation matrix
-        self.scaler_row = torch.zeros((layer.weight.data.shape[1]), device=self.layer.weight.device)
-        
-        # Number of calibration samples processed
-        self.nsamples = 0
-
-    def add_batch(self, inp):
-
-        # Standarize the dimensions
-        if len(inp.shape) == 2:
-            # Need shape to be (batch_size, input_features, output_features) to pull out batch_size
-            inp = inp.unsqueeze(0)
-        batch_size = inp.shape[0]
-
-        # Reshape input features for linear layers
-        if isinstance(self.layer, nn.Linear):
-            if len(inp.shape) == 3:
-                # Combine batch and sequence dimensions, such that rows are tokens and columns are input features
-                inp = inp.reshape((-1, inp.shape[-1]))
-            # Transpose such that Rows = Input features & Columns = tokens
-            inp = inp.t()
-
-        # Rescale to account for new batch
-        self.scaler_row *= self.nsamples / (self.nsamples+batch_size)
-
-        # Update with batch size
-        self.nsamples += batch_size
-
-        inp = inp.type(torch.float32)
-
-        # Calculates the squared L2 norm for each input feature
-        self.scaler_row += torch.norm(inp, p=2, dim=1) ** 2  / self.nsamples
-
-
-def check_model_sparsity(model, output):
-    """
-    Calculates the sparsity of a model and each of its layers
-    Adapted from the check_sparsity function from the WANDA repo
-    """
-
-    use_cache = model.config.use_cache 
-    model.config.use_cache = False 
-
-    layers = model.model.layers
-    count = 0 
-    total_params = 0
-
-    # TODO: Open the output file for the current model
-
-    # Calculate the sparsity for each layer
-    for i in range(len(layers)):
-        layer = layers[i]
-        subset = find_layers(layer)
-
-        sub_count = 0
-        sub_params = 0
-        for name in subset:
-            W = subset[name].weight.data
-            count += (W==0).sum().item()
-            total_params += W.numel()
-
-            sub_count += (W==0).sum().item()
-            sub_params += W.numel()
-        
-        sparsity = float(sub_count)/sub_params
-
-        # TODO: Save the current layer sparsity to the output file
-
-        print(f"layer {i} sparsity {sparsity:.6f}")
-
-    model_sparsity = float(count)/total_params
-
-    # TODO: Save the total model sparsity
-    
-    model.config.use_cache = use_cache 
-    return model_sparsity
-
-
 def find_layers(module, layers=[nn.Linear], name=''):
     """
     Recursively find the layers of a certain type in a module.
@@ -225,40 +130,47 @@ def find_layers(module, layers=[nn.Linear], name=''):
     return res
 
 
+# Adapted from the WANDA Repo
+
+
 def prune_magnitude(args, model, tokenizer, device=torch.device("cuda:0"), prune_n=0, prune_m=0):
     """
     Performs Magnitude Pruning on a Model
     Adapted from prune_magnitude from the WANDA Repo
     """
 
-    layers = model.model.layers 
+    blocks = model.distilbert.transformer.layer
 
-    # Go through each layer to prune
-    for i in range(len(layers)):
-        layer = layers[i]
-        subset = find_layers(layer)
+    with torch.no_grad():
 
-        for name in subset:
+        # Go through each layer to prune
+        for i in range(len(blocks)):
 
-            # Get the weight matrix for the sublayer
-            W = subset[name].weight.data 
-            W_metric = torch.abs(W)
+            block = blocks[i]
+            layers = find_layers(block)
 
-            # Structured N:M Sparsity, where at most N out of every M continiguous weights to be non-zero (See Section 3, Page 4)
-            if prune_n != 0:
-                W_mask = (torch.zeros_like(W)==1)
-                for ii in range(W_metric.shape[1]):
-                    if ii % prune_m == 0:
-                        tmp = W_metric[:,ii:(ii+prune_m)].float()
-                        W_mask.scatter_(1,ii+torch.topk(tmp, prune_n,dim=1, largest=False)[1], True)
-            
-            # Unstructured Sparsity
-            else:
-                thresh = torch.sort(W_metric.flatten().cuda())[0][int(W.numel()*args.sparsity_ratio)].cpu()
-                W_mask = (W_metric<=thresh)
+            for name in layers:
 
-            # Apply the mask such that all weights determined to be under the thresehold, are now 0
-            W[W_mask] = 0
+                # Get the weight matrix for the sublayer
+                W = layers[name].weight.data 
+                W_metric = torch.abs(W)
+
+                # Structured N:M Sparsity, where at most N out of every M continiguous weights to be non-zero (See Section 3, Page 4)
+                if prune_n != 0:
+                    W_mask = (torch.zeros_like(W)==1)
+                    for ii in range(W_metric.shape[1]):
+                        if ii % prune_m == 0:
+                            tmp = W_metric[:,ii:(ii+prune_m)].float()
+                            indices = ii + torch.topk(tmp, prune_n,dim=1, largest=False)[1]
+                            W_mask.scatter_(1,indices, True)
+                
+                # Unstructured Sparsity
+                else:
+                    thresh = torch.sort(W_metric.flatten().cuda())[0][int(W.numel()*args.sparsity_ratio)].cpu()
+                    W_mask = (W_metric<=thresh)
+
+                # Apply the mask such that all weights determined to be under the thresehold, are now 0
+                W[W_mask] = 0
 
 
 def return_given_alpha(alpha, sort_res, W_metric, tmp_metric, sum_before):
