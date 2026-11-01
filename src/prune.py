@@ -107,6 +107,7 @@ def check_model_sparsity(model, output):
     model.config.use_cache = use_cache 
     return model_sparsity
 
+
 def find_layers(module, layers=[nn.Linear], name=''):
     """
     Recursively find the layers of a certain type in a module.
@@ -128,9 +129,6 @@ def find_layers(module, layers=[nn.Linear], name=''):
             child, layers=layers, name=name + '.' + name1 if name != '' else name1
         ))
     return res
-
-
-# Adapted from the WANDA Repo
 
 
 def prune_magnitude(args, model, tokenizer, device=torch.device("cuda:0"), prune_n=0, prune_m=0):
