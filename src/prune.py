@@ -2,6 +2,7 @@ import torch
 import torch.nn as nn
 import pandas as pd
 from .data import get_loaders
+from transformers import DistilBertForSequenceClassification as DistilBert
 
 
 class WrappedBERT:
@@ -87,7 +88,7 @@ def check_model_sparsity(model, output):
         for name in layers:
             W = layers[name].weight.data
             W_count = (W==0).sum().item()
-            W_params += W.numel()
+            W_params = W.numel()
 
             count += W_count
             sub_count += W_count
@@ -200,25 +201,30 @@ def return_given_alpha(alpha, sort_res, W_metric, tmp_metric, sum_before):
     return W_mask, cur_sparsity
 
 
-def prepare_calibration_input(model, dataloader, device):
+def prepare_calibration_input(model: DistilBert, dataloader, device):
     """
     Captures the hidden states entering the first transformer layer
 
     Adapted from the WANDA Repo
     """
-    use_cache = model.config.use_cache
-    model.config.use_cache = False
-    layers = model.model.layers
+    layers = model.distilbert.transformer.layer
 
     # dev = model.hf_device_map["model.embed_tokens"]
-    if "model.embed_tokens" in model.hf_device_map:
-        device = model.hf_device_map["model.embed_tokens"]
+    # if "model.embed_tokens" in model.hf_device_map:
+    #     device = model.hf_device_map["model.embed_tokens"]
 
     dtype = next(iter(model.parameters())).dtype
 
+    # Buffer dimensions follow the actual calibrated sample length.
+    nsamples = len(dataloader)
+    first_batch = dataloader[0]
+    seqlen = first_batch['input_ids'].shape[1]
+    
+
     # Tensor to store the hidden states during calibration
-    inps = torch.zeros((128, model.seqlen, model.config.hidden_size), dtype=dtype, device=device)
+    inps = torch.zeros((nsamples, seqlen, model.config.dim), dtype=dtype, device=device)
     inps.requires_grad = False
+    attention_masks = torch.zeros((nsamples, seqlen), dtype=first_batch['attention_mask'].dtype, device=device)
     cache = {'i': 0, 'attention_mask': None, "position_ids": None}
 
     class Catcher(nn.Module):
@@ -229,14 +235,13 @@ def prepare_calibration_input(model, dataloader, device):
         def __init__(self, module):
             super().__init__()
             self.module = module
-        def forward(self, inp, **kwargs):
+        def forward(self, inp, attn_mask=None, *args, **kwargs):
             """
             Capture the input
             """
-            inps[cache['i']] = inp
+            inps[cache['i']] = inp[0]
+            attention_masks[cache['i']] = attn_mask[0]
             cache['i'] += 1
-            cache['attention_mask'] = kwargs['attention_mask']
-            cache['position_ids'] = kwargs['position_ids']
 
             # Stop the forward pass
             raise ValueError
@@ -245,7 +250,7 @@ def prepare_calibration_input(model, dataloader, device):
     layers[0] = Catcher(layers[0])
     for batch in dataloader:
         try:
-            model(batch[0].to(device))
+            model(input_ids=batch['input_ids'].to(device), attention_mask=batch['attention_mask'].to(device))
         except ValueError:
             pass 
 
@@ -255,54 +260,53 @@ def prepare_calibration_input(model, dataloader, device):
     # Empty tensor for the transformer layer outputs
     outs = torch.zeros_like(inps)
 
-    attention_mask = cache['attention_mask']
-    position_ids = cache['position_ids']
-
-    model.config.use_cache = use_cache
-
-    return inps, outs, attention_mask, position_ids 
+    return inps, outs, attention_masks
 
 
-def prune_wanda(args, model, tokenizer, device=torch.device("cuda:0"), prune_n=0, prune_m=0):
+def prune_wanda(args, model: DistilBert, tokenizer, device=torch.device("cuda:0"), prune_n=0, prune_m=0):
     """
-    Performs WANDA Pruning
+    Performs WANDA Pruning on a DistilBERT-style model
         -> Unstructured Sparsity if prune_n and prune_m are 0
         -> Structured N:M Sparsity if prune_n and prune_m are > 0
+    
     Adapted from the WANDA Repo
     """
-    use_cache = model.config.use_cache 
-    model.config.use_cache = False 
 
-    # TODO: Verify if this is the calibration dataset we want to use
+    # Disable dropout for collecting activation statistics
+    model.eval()
+    model.to(device)
+
+    # Original Code
+    # use_cache = model.config.use_cache 
+    # model.config.use_cache = False 
+
+    # Load the calibration dataset
     print("loading calibdation data")
-    dataloader, _ = get_loaders("c4",nsamples=args.nsamples,seed=args.seed,seqlen=model.seqlen,tokenizer=tokenizer)
+    dataloader, _ = get_loaders("sst2", nsamples=args.nsamples, seed=args.seed, seqlen=model.config.max_position_embeddings, tokenizer=tokenizer)
     print("dataset loading complete")
 
     # Capture the inputs
     with torch.no_grad():
-        inps, outs, attention_mask, position_ids = prepare_calibration_input(model, dataloader, device)
+        inps, outs, attention_masks = prepare_calibration_input(model, dataloader, device)
 
     # Process through each transformer block
-    blocks = model.model.layers
+    blocks = model.distilbert.transformer.layer
     for i in range(len(blocks)):
 
         # Get the pruneable layers from the current block
         block = blocks[i]
         layers = find_layers(block)
 
-        if f"model.layers.{i}" in model.hf_device_map:   ## handle the case for llama-30B and llama-65B, when the device map has multiple GPUs;
-            dev = model.hf_device_map[f"model.layers.{i}"]
-            inps, outs, attention_mask, position_ids = inps.to(dev), outs.to(dev), attention_mask.to(dev), position_ids.to(dev)
-
         # Save the pruneable layers as an instance of the WrappedGPT class
         wrapped_layers = {}
         for name in layers:
-            wrapped_layers[name] = WrappedGPT(layers[name])
+            wrapped_layers[name] = WrappedBERT(layers[name])
 
         # Python Forward hook: executed after the forward() method
+        current_mask = [None]
         def add_batch(name):
             def tmp(_, inp, out):
-                wrapped_layers[name].add_batch(inp[0].data, out.data)
+                wrapped_layers[name].add_batch(inp[0].data, current_mask[0])
             return tmp
 
         # Track the hooks for each prunable layer
@@ -312,8 +316,9 @@ def prune_wanda(args, model, tokenizer, device=torch.device("cuda:0"), prune_n=0
 
         # Collect activation statistics
         for j in range(args.nsamples):
+            current_mask[0] = attention_masks[j].unsqueeze(0)
             with torch.no_grad():
-                outs[j] = block(inps[j].unsqueeze(0), attention_mask=attention_mask, position_ids=position_ids)[0]
+                outs[j] = block(inps[j].unsqueeze(0), attn_mask=current_mask[0])[0]
         # Remove the hooks since the activation values have been collected
         for h in handles:
             h.remove()
@@ -334,11 +339,10 @@ def prune_wanda(args, model, tokenizer, device=torch.device("cuda:0"), prune_n=0
                 for ii in range(W_metric.shape[1]):
                     if ii % prune_m == 0:
                         tmp = W_metric[:,ii:(ii+prune_m)].float()
-                        W_mask.scatter_(1,ii+torch.topk(tmp, prune_n,dim=1, largest=False)[1], True)
+                        W_mask.scatter_(1,ii+torch.topk(tmp, prune_n, dim=1, largest=False)[1], True)
             
             # Unstructured Sparsity
             else:
-
                 # Sort the importance scores
                 sort_res = torch.sort(W_metric, dim=-1, stable=True)
 
@@ -379,7 +383,8 @@ def prune_wanda(args, model, tokenizer, device=torch.device("cuda:0"), prune_n=0
                 # Basic unstructured pruning
                 else:
                     # Selects indices of the lowest-importance
-                    indices = sort_res[1][:,:int(W_metric.shape[1]*args.sparsity_ratio)]
+                    count = int(W_metric.shape[1] * args.sparsity_ratio)
+                    indices = sort_res[1][:, :count]
                     W_mask.scatter_(1, indices, True)
 
             # Apply the mask to the pruned values, by setting the relevant weights to zero
@@ -388,10 +393,10 @@ def prune_wanda(args, model, tokenizer, device=torch.device("cuda:0"), prune_n=0
         # Recalculate the outputs of the pruned transformer block
         for j in range(args.nsamples):
             with torch.no_grad():
-                outs[j] = block(inps[j].unsqueeze(0), attention_mask=attention_mask, position_ids=position_ids)[0]
+                outs[j] = block(inps[j].unsqueeze(0), attn_mask=attention_masks[j].unsqueeze(0))[0]
         # Swap the input and output buffers
         inps, outs = outs, inps
 
     # Restore config and release cached memory
-    model.config.use_cache = use_cache 
+    # model.config.use_cache = use_cache 
     torch.cuda.empty_cache()
