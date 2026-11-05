@@ -5,7 +5,7 @@ from .data import get_loaders
 
 # Evaluates a given model
 
-def evaluate_model_sst2(model: DistilBert, seed, tokenizer):
+def evaluate_model_sst2(model: DistilBert, seed, tokenizer, device):
 
     # Get the validation loader
     _, testloader = get_loaders("sst2", seed=seed, seqlen=model.config.max_position_embeddings, tokenizer=tokenizer)

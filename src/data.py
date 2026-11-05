@@ -1,29 +1,16 @@
 import urllib as url
 import zipfile, os
-import random, torch
-import numpy as np
+import random
 from datasets import load_dataset
 
 SST = "https://dl.fbaipublicfiles.com/glue/data/SST-2.zip"
-
-DATA_OPTIONS = ["SST-2", "C4", "Wikitext-2"]
-
-# Data Option Descriptions
-#   1. SST-2: Single-sentences with a binary sentiment label (positive vs negative)
-#   2: C4: Dataset from Webcrawlers, preprocessed in text corpi
-#   3: Wikitext-2: Datatset from Verified Good and Featured Wikipedia articles
-
-# Set seed for reproducibility
-def set_seed(seed):
-    np.random.seed(seed)
-    torch.random.manual_seed(seed)
 
 # Wrapper for tokenized input IDs
 class TokenizerWrapper:
     def __init__(self, input_ids):
         self.input_ids = input_ids
 
-def get_sst2(nsamples, seed, seqlen, tokenizer):
+def get_sst2(nsamples, seqlen, tokenizer):
 
     # Get the SST-2 dataset
     data_file = "SST.zip"
@@ -44,7 +31,6 @@ def get_sst2(nsamples, seed, seqlen, tokenizer):
     testenc = tokenizer("\n\n".join(testdata['text']), return_tensors='pt')
 
     # Generate samples from training set
-    random.seed(seed)
     trainloader = []
     for _ in range(nsamples):
         i = random.randint(0, trainenc.input_ids.shape[1] - seqlen - 1)
@@ -57,11 +43,11 @@ def get_sst2(nsamples, seed, seqlen, tokenizer):
 
 
 # Function to select the appropriate loader based on dataset name
-def get_loaders(name, nsamples=128, seed=0, seqlen=2048, tokenizer=None):
+def get_loaders(name, nsamples=128, seqlen=2048, tokenizer=None):
     """
     Get the loaders for the specified dataset
 
     Adapted from the original WANDA Repoistory code
     """
     if "sst2" in name:
-        return get_sst2(nsamples, seed, seqlen, tokenizer)
+        return get_sst2(nsamples, seqlen, tokenizer)

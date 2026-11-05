@@ -1,11 +1,14 @@
 from torch import nn
-from torch import Device
-from transformers import DistilBertForSequenceClassification, AutoTokenizer
+from transformers import DistilBertForSequenceClassification, DistilBertTokenizerFast
 
 MODEL_NAME = "distilbert-base-uncased"
 
+def load_tokenizer(name=MODEL_NAME):
+    tokenizer = DistilBertTokenizerFast.from_pretrained(name)
+    return tokenizer
+
 # Load model (DistilBERT)
-def load_model(name=MODEL_NAME, device: Device=None):
+def load_model(name=MODEL_NAME, device=None):
     model = DistilBertForSequenceClassification.from_pretrained(name, num_labels=2)
 
     if device is not None:
