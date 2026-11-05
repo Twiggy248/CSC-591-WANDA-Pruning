@@ -2,8 +2,9 @@ import argparse
 import torch
 import numpy as np
 import random
+import os
 from data import get_loaders
-from models import load_model, load_tokenizer
+from models import load_model, load_tokenizer, MODEL_DIR
 
 # Device for Torch to use (either cpu or CUDA)
 device = None
@@ -53,6 +54,9 @@ if __name__ == "__main__":
 
     # Parse the arguments
     nsamples = args.num_samples
+
+    if not os.path.isdir(MODEL_DIR):
+            os.mkdir(MODEL_DIR)
 
     # Load the model
     model = load_model(device=device)

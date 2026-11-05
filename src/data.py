@@ -1,4 +1,5 @@
 import urllib as url
+from urllib.request import urlretrieve
 import zipfile, os
 import random
 from datasets import load_dataset
@@ -15,20 +16,23 @@ def get_sst2(nsamples, seqlen, tokenizer):
     # Get the SST-2 dataset
     data_file = "SST.zip"
     data_dir =  "SST-2/"
-    os.mkdir(data_dir)
 
-    url.urlretrieve(SST, data_file)
-    with zipfile.ZipFile(data_file) as zip_ref:
-            zip_ref.extractall(data_dir)
-    os.remove(data_file)
+    # Check if the dataset has already been downloaded
+    if not os.path.isdir(data_dir):
+
+        urlretrieve(SST, data_file)
+        with zipfile.ZipFile(data_file) as zip_ref:
+                zip_ref.extractall(".")
+        
+        os.remove(data_file)
 
     # Load the train and test datasets
-    traindata = load_dataset("SST-2/train.tsv")
-    testdata = load_dataset("SST-2/dev.tsv")
+    traindata = load_dataset("csv", data_files="./SST-2/train.tsv", delimiter="\t", split="train")
+    testdata = load_dataset("csv", data_files="./SST-2/dev.tsv", delimiter="\t", split="train")
 
     # Tokenize the dataset
-    trainenc = tokenizer(" ".join(traindata['text']), return_tensors='pt')
-    testenc = tokenizer("\n\n".join(testdata['text']), return_tensors='pt')
+    trainenc = tokenizer(" ".join(traindata['sentence']), return_tensors='pt')
+    testenc = tokenizer("\n\n".join(testdata['sentence']), return_tensors='pt')
 
     # Generate samples from training set
     trainloader = []
