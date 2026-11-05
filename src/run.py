@@ -13,9 +13,7 @@ device = None
 n_default = 2
 m_default = 4
 
-# Default sparsity = 50%
-sparsity_default = .5
-
+SPARSITY_TESTS = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.925, 0.95, 0.975]
 CONFIG_STATES = ['all', 'baseline', 'magnitude', 'wanda']
 
 # Set seed for reproducibility
@@ -69,4 +67,17 @@ if __name__ == "__main__":
     calibration_data, test_data = get_loaders("sst2", nsamples=nsamples, seqlen=seqlen, tokenizer=tokenizer)
     
 
-    
+    # TODO: Given config => Perform tests
+    # Example, Default flow {
+    #   1. Evaluate the baseline method
+    #   2. Save evaluation data and confusion matrix
+    #   3. For each pruning method x {
+    #       4. For each sparsity level n {
+    #           Prune baseline method using method x by n
+    #           Evaluate model performance
+    #           Save evaluation data and confusion matrix
+    #       }
+    #       Compare sparsity level results and save the associated graph
+    #   }
+    #   Compare pruning methods by sparsity level and performance and save the associated graph (with a Horizontal line for the baseline results)
+    # }
