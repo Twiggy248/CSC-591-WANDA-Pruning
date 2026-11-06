@@ -1,7 +1,5 @@
 import torch
 import torch.nn as nn
-from transformers import DistilBertForSequenceClassification as DistilBert
-from .data import get_loaders
 
 # Evaluates a given model
 

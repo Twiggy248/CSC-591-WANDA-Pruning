@@ -1,8 +1,5 @@
 import torch
 import torch.nn as nn
-import pandas as pd
-from .data import get_loaders
-from transformers import DistilBertForSequenceClassification as DistilBert
 
 
 class WrappedBERT:
@@ -167,7 +164,7 @@ def prune_magnitude(model, sparsity, nm:tuple[int, int]):
                 
                 # Unstructured Sparsity
                 else:
-                    thresh = torch.sort(W_metric.flatten().cuda())[0][int(W.numel()*sparsity)].cpu()
+                    thresh = torch.sort(W_metric.flatten().cuda())[0][int(W.numel()*sparsity)]
                     W_mask = (W_metric<=thresh)
 
                 # Apply the mask such that all weights determined to be under the thresehold, are now 0

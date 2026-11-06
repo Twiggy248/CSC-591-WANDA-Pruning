@@ -1,4 +1,3 @@
-import urllib as url
 from urllib.request import urlretrieve
 import zipfile, os
 import random

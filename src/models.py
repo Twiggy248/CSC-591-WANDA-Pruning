@@ -1,7 +1,6 @@
-from torch import nn
 from transformers import DistilBertForSequenceClassification, DistilBertTokenizerFast
 
-MODEL_NAME = "distilbert-base-uncased"
+MODEL_NAME = "distilbert/distilbert-base-uncased-finetuned-sst-2-english"
 MODEL_DIR = "./models"
 
 def load_tokenizer(name=MODEL_NAME):
