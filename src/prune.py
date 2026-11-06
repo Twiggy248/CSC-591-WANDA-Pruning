@@ -132,13 +132,15 @@ def find_layers(module, layers=[nn.Linear], name=''):
     return res
 
 
-def prune_magnitude(args, model, tokenizer, device=torch.device("cuda:0"), prune_n=0, prune_m=0):
+def prune_magnitude(model, sparsity, nm:tuple[int, int]):
     """
     Performs Magnitude Pruning on a Model
     Adapted from prune_magnitude from the WANDA Repo
     """
 
     blocks = model.distilbert.transformer.layer
+
+    prune_n, prune_m = nm
 
     with torch.no_grad():
 
@@ -165,7 +167,7 @@ def prune_magnitude(args, model, tokenizer, device=torch.device("cuda:0"), prune
                 
                 # Unstructured Sparsity
                 else:
-                    thresh = torch.sort(W_metric.flatten().cuda())[0][int(W.numel()*args.sparsity_ratio)].cpu()
+                    thresh = torch.sort(W_metric.flatten().cuda())[0][int(W.numel()*sparsity)].cpu()
                     W_mask = (W_metric<=thresh)
 
                 # Apply the mask such that all weights determined to be under the thresehold, are now 0
@@ -201,7 +203,7 @@ def return_given_alpha(alpha, sort_res, W_metric, tmp_metric, sum_before):
     return W_mask, cur_sparsity
 
 
-def prepare_calibration_input(model: DistilBert, dataloader, device):
+def prepare_calibration_input(model, dataloader, device):
     """
     Captures the hidden states entering the first transformer layer
 
@@ -263,7 +265,7 @@ def prepare_calibration_input(model: DistilBert, dataloader, device):
     return inps, outs, attention_masks
 
 
-def prune_wanda(args, model: DistilBert, tokenizer, device=torch.device("cuda:0"), prune_n=0, prune_m=0):
+def prune_wanda(model, calibration_data, device, sparsity, num_samples, nm:tuple[int, int], variant=True):
     """
     Performs WANDA Pruning on a DistilBERT-style model
         -> Unstructured Sparsity if prune_n and prune_m are 0
@@ -276,18 +278,15 @@ def prune_wanda(args, model: DistilBert, tokenizer, device=torch.device("cuda:0"
     model.eval()
     model.to(device)
 
+    prune_n, prune_m = nm
+
     # Original Code
     # use_cache = model.config.use_cache 
     # model.config.use_cache = False 
 
-    # Load the calibration dataset
-    print("loading calibdation data")
-    dataloader, _ = get_loaders("sst2", nsamples=args.nsamples, seed=args.seed, seqlen=model.config.max_position_embeddings, tokenizer=tokenizer)
-    print("dataset loading complete")
-
     # Capture the inputs
     with torch.no_grad():
-        inps, outs, attention_masks = prepare_calibration_input(model, dataloader, device)
+        inps, outs, attention_masks = prepare_calibration_input(model, calibration_data, device)
 
     # Process through each transformer block
     blocks = model.distilbert.transformer.layer
@@ -315,7 +314,7 @@ def prune_wanda(args, model: DistilBert, tokenizer, device=torch.device("cuda:0"
             handles.append(layers[name].register_forward_hook(add_batch(name)))
 
         # Collect activation statistics
-        for j in range(args.nsamples):
+        for j in range(num_samples):
             current_mask[0] = attention_masks[j].unsqueeze(0)
             with torch.no_grad():
                 outs[j] = block(inps[j].unsqueeze(0), attn_mask=current_mask[0])[0]
@@ -347,7 +346,7 @@ def prune_wanda(args, model: DistilBert, tokenizer, device=torch.device("cuda:0"
                 sort_res = torch.sort(W_metric, dim=-1, stable=True)
 
                 # WANDA Variant, using the given_alpha function
-                if args.use_variant:
+                if variant:
                     # Calculative cumulative sum of the sorted importance scores within each row
                     tmp_metric = torch.cumsum(sort_res[0], dim=1)
                     # Calculate total importance of each row
@@ -362,10 +361,10 @@ def prune_wanda(args, model: DistilBert, tokenizer, device=torch.device("cuda:0"
                     W_mask, cur_sparsity = return_given_alpha(alpha, sort_res, W_metric, tmp_metric, sum_before)
 
                     # Adjust alpha using binary search for a target difference of <= 0.001
-                    while (torch.abs(cur_sparsity - args.sparsity_ratio)>0.001) and (alpha_hist[1]-alpha_hist[0]>=0.001):
+                    while (torch.abs(cur_sparsity - sparsity)>0.001) and (alpha_hist[1]-alpha_hist[0]>=0.001):
 
                         # Too many weights => Decrease alpha
-                        if cur_sparsity > args.sparsity_ratio:
+                        if cur_sparsity > sparsity:
                             alpha_new = (alpha + alpha_hist[0]) / 2.0
                             alpha_hist[1] = alpha
                         
@@ -383,7 +382,7 @@ def prune_wanda(args, model: DistilBert, tokenizer, device=torch.device("cuda:0"
                 # Basic unstructured pruning
                 else:
                     # Selects indices of the lowest-importance
-                    count = int(W_metric.shape[1] * args.sparsity_ratio)
+                    count = int(W_metric.shape[1] * sparsity)
                     indices = sort_res[1][:, :count]
                     W_mask.scatter_(1, indices, True)
 
@@ -391,7 +390,7 @@ def prune_wanda(args, model: DistilBert, tokenizer, device=torch.device("cuda:0"
             layers[name].weight.data[W_mask] = 0  ## set weights to zero 
 
         # Recalculate the outputs of the pruned transformer block
-        for j in range(args.nsamples):
+        for j in range(num_samples):
             with torch.no_grad():
                 outs[j] = block(inps[j].unsqueeze(0), attn_mask=attention_masks[j].unsqueeze(0))[0]
         # Swap the input and output buffers
