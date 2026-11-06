@@ -58,54 +58,6 @@ class WrappedBERT:
         # Calculates the squared L2 norm for each input feature
         self.scaler_row += torch.norm(inp, p=2, dim=1) ** 2  / self.nsamples
 
-
-def check_model_sparsity(model, output):
-    """
-    Calculates the sparsity of a BERT model and each of its layers
-    Adapted from the check_sparsity function from the WANDA repo
-    """
-
-    use_cache = model.config.use_cache 
-    model.config.use_cache = False 
-
-    blocks = model.distilbert.transformer.layer
-
-    count = 0 
-    total_params = 0
-
-    # TODO: Open the output file for the current model
-
-    # Calculate the sparsity for each layer
-    for i in range(len(blocks)):
-        block = blocks[i]
-        layers = find_layers(block)
-
-        sub_count = 0
-        sub_params = 0
-        for name in layers:
-            W = layers[name].weight.data
-            W_count = (W==0).sum().item()
-            W_params = W.numel()
-
-            count += W_count
-            sub_count += W_count
-            total_params += W_params
-            sub_params += W_params
-        
-        sparsity = float(sub_count)/sub_params
-
-        # TODO: Save the current layer sparsity to the output file
-
-        print(f"layer {i} sparsity {sparsity:.6f}")
-
-    model_sparsity = float(count)/total_params
-
-    # TODO: Save the total model sparsity
-    
-    model.config.use_cache = use_cache 
-    return model_sparsity
-
-
 def find_layers(module, layers=[nn.Linear], name=''):
     """
     Recursively find the layers of a certain type in a module.
@@ -164,7 +116,7 @@ def prune_magnitude(model, sparsity, nm:tuple[int, int]):
                 
                 # Unstructured Sparsity
                 else:
-                    thresh = torch.sort(W_metric.flatten().cuda())[0][int(W.numel()*sparsity)]
+                    thresh = torch.sort(W_metric.flatten())[0][int(W.numel()*sparsity)]
                     W_mask = (W_metric<=thresh)
 
                 # Apply the mask such that all weights determined to be under the thresehold, are now 0

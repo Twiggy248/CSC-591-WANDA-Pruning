@@ -1,6 +1,7 @@
 from urllib.request import urlretrieve
 import zipfile, os
 import random
+import torch
 from datasets import load_dataset
 
 SST = "https://dl.fbaipublicfiles.com/glue/data/SST-2.zip"
@@ -29,20 +30,30 @@ def get_sst2(nsamples, seqlen, tokenizer):
     traindata = load_dataset("csv", data_files="./SST-2/train.tsv", delimiter="\t", split="train")
     testdata = load_dataset("csv", data_files="./SST-2/dev.tsv", delimiter="\t", split="train")
 
-    # Tokenize the dataset
-    trainenc = tokenizer(" ".join(traindata['sentence']), return_tensors='pt')
-    testenc = tokenizer("\n\n".join(testdata['sentence']), return_tensors='pt')
-
-    # Generate samples from training set
+    # Get the calibration data
     trainloader = []
-    for _ in range(nsamples):
-        i = random.randint(0, trainenc.input_ids.shape[1] - seqlen - 1)
-        j = i + seqlen
-        inp = trainenc.input_ids[:, i:j]
-        tar = inp.clone()
-        tar[:, :-1] = -100
-        trainloader.append((inp, tar))
-    return trainloader, testenc
+    sample_indices = random.sample(range(len(traindata)), nsamples)
+
+    for i in sample_indices:
+
+        inp = tokenizer(traindata[i]["sentence"], return_tensors="pt", 
+                        padding="max_length", truncation=True, max_length=seqlen)
+
+        trainloader.append(inp)
+
+    # Generate evaluation samples from the development set
+    testloader = []
+
+    for sample in testdata:
+
+        inp = tokenizer(sample["sentence"], return_tensors="pt", 
+                        padding="max_length", truncation=True, max_length=seqlen)
+
+        inp["labels"] = torch.tensor([sample["label"]])
+
+        testloader.append(inp)
+
+    return trainloader, testloader
 
 
 # Function to select the appropriate loader based on dataset name
