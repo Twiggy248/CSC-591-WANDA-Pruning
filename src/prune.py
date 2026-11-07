@@ -176,7 +176,7 @@ def prepare_calibration_input(model, dataloader, device):
     inps = torch.zeros((nsamples, seqlen, model.config.dim), dtype=dtype, device=device)
     inps.requires_grad = False
     attention_masks = torch.zeros((nsamples, seqlen), dtype=first_batch['attention_mask'].dtype, device=device)
-    cache = {'i': 0, 'attention_mask': None, "position_ids": None}
+    cache = {'i': 0, 'attention_mask': None}
 
     class Catcher(nn.Module):
         """
@@ -190,23 +190,35 @@ def prepare_calibration_input(model, dataloader, device):
             """
             Capture the input
             """
+            # Store the hidden states entering the first transformer layer
             inps[cache['i']] = inp[0]
-            attention_masks[cache['i']] = attn_mask[0]
+
+            # Store the original token-level attention mask
+            attention_masks[cache['i']] = cache['attention_mask'][0]
+
+            # Advance to the next calibration sample
             cache['i'] += 1
 
             # Stop the forward pass
             raise ValueError
 
-    # Replace the first transformer layer (temporarily)
-    layers[0] = Catcher(layers[0])
-    for batch in dataloader:
-        try:
-            model(input_ids=batch['input_ids'].to(device), attention_mask=batch['attention_mask'].to(device))
-        except ValueError:
-            pass 
+    # Temporarily replace the first transformer layer
+    original_layer = layers[0]
+    layers[0] = Catcher(original_layer)
+
+    with torch.no_grad():
+        for batch in dataloader:
+
+            # Store the original attention mask before the forward pass
+            cache['attention_mask'] = batch['attention_mask'].to(device)
+
+            try:
+                model(input_ids=batch['input_ids'].to(device), attention_mask=batch['attention_mask'].to(device))
+            except ValueError:
+                pass 
 
     # Restore the transformer layer
-    layers[0] = layers[0].module
+    layers[0] = original_layer
 
     # Empty tensor for the transformer layer outputs
     outs = torch.zeros_like(inps)
@@ -274,7 +286,7 @@ def prune_wanda(model, calibration_data, device, sparsity, num_samples, nm:tuple
         # Calculate the WANDA Importance Scores
         # S_ij = |W_ij| * ||X_j||_2
         for name in layers:
-            print(f"pruning layer {i} name {name}")
+            print(f"            -> pruning layer {i} name {name}")
 
             # S_ij = |W_ij| * ||X_j||_2
             W_metric = torch.abs(layers[name].weight.data) * torch.sqrt(wrapped_layers[name].scaler_row.reshape((1,-1)))
@@ -326,7 +338,7 @@ def prune_wanda(model, calibration_data, device, sparsity, num_samples, nm:tuple
 
                         # Get the updated mask and sparsity from the new alpha
                         W_mask, cur_sparsity = return_given_alpha(alpha, sort_res, W_metric, tmp_metric, sum_before)
-                    print(f"alpha found {alpha} sparsity {cur_sparsity:.6f}")
+                    print(f"              -> alpha found {alpha} sparsity {cur_sparsity:.6f}")
 
                 # Basic unstructured pruning
                 else:

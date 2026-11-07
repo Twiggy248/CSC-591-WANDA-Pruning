@@ -14,10 +14,10 @@ from prune import prune_magnitude, prune_wanda
 device = None
 
 # Default N:M is 2:4
-n_default = 2
-m_default = 4
+NM_DEFAULT = (2,4)
 
-SPARSITY_TESTS = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.925, 0.95, 0.975]
+SPARSITY_TESTS = [0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95]
+NM_TESTS = [(1, 8), (1, 6), (1, 4), (1, 3), (3, 8), (2, 4), (5, 8), (2, 3), (3, 4), (7, 8)]
 CONFIG_STATES = ['all', 'baseline', 'magnitude', 'wanda']
 
 # Number of times a model prune test is run for averaged results
@@ -56,9 +56,20 @@ def prune(method, model, nm: tuple[int, int], variant, iterations, output_filena
 
     for sparsity in sparsities:
 
+        print(f"    * {sparsity * 100}% Sparsity")
+
         results = []
 
-        for _ in range(iterations):
+        # Magnitude pruning won't change much, so just do a single iteration
+        if method == "magnitude":
+            iterations = 1
+
+        for j in range(iterations):
+
+            if (iterations != 1):
+                print(f"        -> Iteration {j}/{iterations}")
+            else:
+                print(f"        -> Pruning...")
 
             calib_data, test_data = get_data(dataParams)
 
@@ -99,6 +110,9 @@ def consolidateMetrics(results):
     """
     Given an array of results, returns the consolidated/averaged results and standard deviation
     """
+
+    if len(results) == 1:
+        return results[0]
 
     # Calculate accuracy average & std
     all_acc = [result["accuracy"] for result in results]
@@ -158,8 +172,8 @@ if __name__ == "__main__":
     parser.add_argument("--config", default=0, type=int, help="Testing Configuration (Default: 0) | 0: all methods tested with default presets, 1: Baseline Evaluation only, 2: Magnitude pruning (no default N:M values), 3: WANDA Pruning (variant default is False)")
     parser.add_argument("--seed", default=591, type=int, help="Seed for reproducibility")
     parser.add_argument("--num_samples", default=128, type=int, help="The number of dataset samples to process for calibration and testing")
-    parser.add_argument("--n_struct", default=0, type=int, help="Value N for N:M Pruning")
-    parser.add_argument("--m_struct", default=0, type=int, help="Value M for N:M Pruning")
+    parser.add_argument("--n_struct", default=2, type=int, help="Value N for N:M Pruning")
+    parser.add_argument("--m_struct", default=4, type=int, help="Value M for N:M Pruning")
     parser.add_argument("--variant", default=False, action="store_true", help="Enable the WANDA Variant pruning")
     parser.add_argument("--outputFolder", default="results", type=str , help="Output File path for test results")
 
@@ -233,31 +247,40 @@ if __name__ == "__main__":
     # Default Config
     elif args.config == 0:
 
+        print("Baseline Model")
+
         # Evaluate Baseline Model
         baselineFile = f"{outPath}/baseline_eval.csv"
         evaluateModel(base_model, device, baselineFile, data_parameters)
 
+        print("Baseline Magnitude Pruning")
         # Perform Magnitude Pruning (No N:M)
         plainMagFile = f"{outPath}/magnitude_eval.csv"
         prune(method="magnitude", model=base_model, nm=(0,0), variant=False, 
               iterations=ITERATIONS, output_filename=plainMagFile, dataParams=data_parameters)
 
-        # Perform Magnitude Pruning (N:M)
-        nmMagFile = f"{outPath}/magnitude_nm_eval.csv"
-        prune(method="magnitude", model=base_model, nm=(n_default, m_default), variant=False, 
-              iterations=ITERATIONS, output_filename=nmMagFile, dataParams=data_parameters)
-
-        # Perform WANDA Pruning (N:M)
-        nmWandaFile = f"{outPath}/wanda_nm_eval.csv"
-        prune(method="wanda", model=base_model, nm=(n_default, m_default), variant=False, 
-              iterations=ITERATIONS, output_filename=nmWandaFile, dataParams=data_parameters)
-
+        print("Basline WANDA Pruning")
         # Perform WANDA Pruning (No N:M, No Variant)
         plainWandaFile = f"{outPath}/wanda_eval.csv"
         prune(method="wanda", model=base_model, nm=(0,0), variant=False, 
-              iterations=ITERATIONS, output_filename=plainWandaFile, dataParams=data_parameters)
+                iterations=ITERATIONS, output_filename=plainWandaFile, dataParams=data_parameters)
 
+        print("Variant WANDA Pruning")
         # Perform WANDA Pruning (No N:M, Variant)
         varWandaFile = f"{outPath}/wanda_var_eval.csv"
         prune(method="wanda", model=base_model, nm=(0,0), variant=True, 
-              iterations=ITERATIONS, output_filename=varWandaFile, dataParams=data_parameters)
+                iterations=ITERATIONS, output_filename=varWandaFile, dataParams=data_parameters)
+
+        for nm_test_val in NM_TESTS:
+
+            print(f"N:M Magnitude Pruning ({nm_test_val})")
+            # Perform Magnitude Pruning (N:M)
+            nmMagFile = f"{outPath}/magnitude_nm_{nm_test_val}_eval.csv"
+            prune(method="magnitude", model=base_model, nm=nm_test_val, variant=False, 
+                iterations=ITERATIONS, output_filename=nmMagFile, dataParams=data_parameters)
+
+            print(f"N:M WANDA Pruning ({nm_test_val})")
+            # Perform WANDA Pruning (N:M)
+            nmWandaFile = f"{outPath}/wanda_nm_{nm_test_val}_eval.csv"
+            prune(method="wanda", model=base_model, nm=nm_test_val, variant=False, 
+                iterations=ITERATIONS, output_filename=nmWandaFile, dataParams=data_parameters)

@@ -38,7 +38,7 @@ def eval_sst2(model, testloader, device=None):
     # Calculate number of batches
     nsamples = len(testloader)
 
-    print(f"nbatches {nsamples}")
+    #print(f"nbatches {nsamples}")
 
     # Initialize loss function
     loss_fct = nn.CrossEntropyLoss(reduction="sum")
@@ -47,8 +47,8 @@ def eval_sst2(model, testloader, device=None):
     with torch.no_grad():
         for i, batch in enumerate(testloader):
 
-            if i % 50 == 0:
-                print(f"batch {i}")
+            #if i % 50 == 0:
+                #print(f"batch {i}")
 
             # Prepare inputs and move to device
             inputs = batch["input_ids"].to(device)
