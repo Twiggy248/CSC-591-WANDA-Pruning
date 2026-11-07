@@ -1,4 +1,5 @@
 import argparse
+from tarfile import SUPPORTED_TYPES
 import torch
 import numpy as np
 import random
@@ -6,7 +7,7 @@ import os
 import copy
 import csv
 from data import get_loaders
-from models import load_model, load_tokenizer, MODEL_DIR
+from models import load_model, load_tokenizer, MODEL_DIR, SUPPORTED_MODELS
 from evaluate import evaluate_model_sst2
 from prune import prune_magnitude, prune_wanda
 
@@ -95,15 +96,19 @@ def prune(method, model, nm: tuple[int, int], variant, iterations, output_filena
         header = {
             "sparsity": sparsity,
             "method": method,
+            "nm": nm
         }
         # sparsity, method, average_accuracy, accuracy_std, average_loss, loss_std, confusion_matrix_average
         data.append(header | general_results)
 
-    # Save data to a csv file
-    with open(output_filename, "w") as file:
-        writer = csv.DictWriter(file, fieldnames=data[0].keys())
-        writer.writeheader()
-        writer.writerows(data)
+    if output_filename is not None:
+        # Save data to a csv file
+        with open(output_filename, "w") as file:
+            writer = csv.DictWriter(file, fieldnames=data[0].keys())
+            writer.writeheader()
+            writer.writerows(data)
+    else:
+        return data
 
 
 def consolidateMetrics(results):
@@ -170,6 +175,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
 
     parser.add_argument("--config", default=0, type=int, help="Testing Configuration (Default: 0) | 0: all methods tested with default presets, 1: Baseline Evaluation only, 2: Magnitude pruning (no default N:M values), 3: WANDA Pruning (variant default is False)")
+    parser.add_argument("--model", default="distilbert", choices=list(SUPPORTED_MODELS.keys()), type=str, help="Model to use for evaluation and pruning")
     parser.add_argument("--seed", default=591, type=int, help="Seed for reproducibility")
     parser.add_argument("--num_samples", default=128, type=int, help="The number of dataset samples to process for calibration and testing")
     parser.add_argument("--n_struct", default=2, type=int, help="Value N for N:M Pruning")
@@ -198,19 +204,6 @@ if __name__ == "__main__":
     if not os.path.isdir(MODEL_DIR):
             os.mkdir(MODEL_DIR)
 
-    # Load the model
-    base_model = load_model(device=device)
-
-    # Load the tokenizer
-    tokenizer = load_tokenizer()
-
-    # Get number of samples to use
-    nsamples = args.num_samples
-
-    # Get the calibration data and test data loaded
-    seqlen = base_model.config.max_position_embeddings
-    data_parameters = (nsamples, seqlen, tokenizer)
-
     # Verify the output folder exists
     outPath = args.outputFolder
     if not os.path.isdir(outPath):
@@ -218,6 +211,20 @@ if __name__ == "__main__":
 
     # Evaluate the baseline model
     if args.config == 1:
+        base_model_name = SUPPORTED_MODELS[args.model]
+        
+        # Load the model
+        base_model = load_model(name=base_model_name, device=device)
+    
+        # Load the tokenizer
+        tokenizer = load_tokenizer(name=base_model_name)
+    
+        # Get number of samples to use
+        nsamples = args.num_samples
+    
+        # Get the calibration data and test data loaded
+        seqlen = base_model.config.max_position_embeddings
+        data_parameters = (nsamples, seqlen, tokenizer)
 
         outputFilename = f"{outPath}/baseline_eval.csv"
 
@@ -225,6 +232,20 @@ if __name__ == "__main__":
 
     # Magnitude Pruning OR Wanda Pruning
     elif args.config == 2 or args.config == 3:
+        base_model_name = SUPPORTED_MODELS[args.model]
+        
+        # Load the model
+        base_model = load_model(name=base_model_name, device=device)
+    
+        # Load the tokenizer
+        tokenizer = load_tokenizer(name=base_model_name)
+    
+        # Get number of samples to use
+        nsamples = args.num_samples
+    
+        # Get the calibration data and test data loaded
+        seqlen = base_model.config.max_position_embeddings
+        data_parameters = (nsamples, seqlen, tokenizer)
 
         n_m = (args.n_struct, args.m_struct)
         nm_state = (args.n_struct != 0) and (args.m_struct != 0)
@@ -247,42 +268,81 @@ if __name__ == "__main__":
     # Default Config
     elif args.config == 0:
 
-        print("Baseline Model")
+        for model_name in SUPPORTED_MODELS:
 
-        # Evaluate Baseline Model
-        baselineFile = f"{outPath}/baseline_eval.csv"
-        evaluateModel(base_model, device, baselineFile, data_parameters)
+            model_out = f"{outPath}/{model_name}"
+            if not os.path.isdir(model_out):
+                os.mkdir(model_out)
 
-        print("Baseline Magnitude Pruning")
-        # Perform Magnitude Pruning (No N:M)
-        plainMagFile = f"{outPath}/magnitude_eval.csv"
-        prune(method="magnitude", model=base_model, nm=(0,0), variant=False, 
-              iterations=ITERATIONS, output_filename=plainMagFile, dataParams=data_parameters)
+            # Load Model
+            base_model_name = SUPPORTED_MODELS[model_name]
+            
+            # Load the model
+            base_model = load_model(name=base_model_name, device=device)
+        
+            # Load the tokenizer
+            tokenizer = load_tokenizer(name=base_model_name)
 
-        print("Basline WANDA Pruning")
-        # Perform WANDA Pruning (No N:M, No Variant)
-        plainWandaFile = f"{outPath}/wanda_eval.csv"
-        prune(method="wanda", model=base_model, nm=(0,0), variant=False, 
-                iterations=ITERATIONS, output_filename=plainWandaFile, dataParams=data_parameters)
+            # Get number of samples to use
+            nsamples = args.num_samples
+        
+            # Get the calibration data and test data loaded
+            seqlen = base_model.config.max_position_embeddings
+            data_parameters = (nsamples, seqlen, tokenizer)
 
-        print("Variant WANDA Pruning")
-        # Perform WANDA Pruning (No N:M, Variant)
-        varWandaFile = f"{outPath}/wanda_var_eval.csv"
-        prune(method="wanda", model=base_model, nm=(0,0), variant=True, 
-                iterations=ITERATIONS, output_filename=varWandaFile, dataParams=data_parameters)
+            print("Baseline Model")
 
-        for nm_test_val in NM_TESTS:
+            # Evaluate Baseline Model
+            baselineFile = f"{model_out}/baseline_eval.csv"
+            evaluateModel(base_model, device, baselineFile, data_parameters)
 
-            # TODO: Update to consolidate N:M results into a single .csv file for each method
+            print("Baseline Magnitude Pruning")
+            # Perform Magnitude Pruning (No N:M)
+            plainMagFile = f"{model_out}/magnitude_eval.csv"
+            prune(method="magnitude", model=base_model, nm=(0,0), variant=False, 
+                iterations=ITERATIONS, output_filename=plainMagFile, dataParams=data_parameters)
 
-            print(f"N:M Magnitude Pruning ({nm_test_val})")
-            # Perform Magnitude Pruning (N:M)
-            nmMagFile = f"{outPath}/magnitude_nm_{nm_test_val}_eval.csv"
-            prune(method="magnitude", model=base_model, nm=nm_test_val, variant=False, 
-                iterations=ITERATIONS, output_filename=nmMagFile, dataParams=data_parameters)
+            print("Basline WANDA Pruning")
+            # Perform WANDA Pruning (No N:M, No Variant)
+            plainWandaFile = f"{model_out}/wanda_eval.csv"
+            prune(method="wanda", model=base_model, nm=(0,0), variant=False, 
+                    iterations=ITERATIONS, output_filename=plainWandaFile, dataParams=data_parameters)
 
-            print(f"N:M WANDA Pruning ({nm_test_val})")
-            # Perform WANDA Pruning (N:M)
-            nmWandaFile = f"{outPath}/wanda_nm_{nm_test_val}_eval.csv"
-            prune(method="wanda", model=base_model, nm=nm_test_val, variant=False, 
-                iterations=ITERATIONS, output_filename=nmWandaFile, dataParams=data_parameters)
+            print("Variant WANDA Pruning")
+            # Perform WANDA Pruning (No N:M, Variant)
+            varWandaFile = f"{model_out}/wanda_var_eval.csv"
+            prune(method="wanda", model=base_model, nm=(0,0), variant=True, 
+                    iterations=ITERATIONS, output_filename=varWandaFile, dataParams=data_parameters)
+
+
+            # Initalize some values for NM testing
+            nmMagFile = f"{model_out}/magnitude_nm_eval.csv"
+            nmWandaFile = f"{model_out}/wanda_nm_eval.csv"
+            mag_nm_data = []
+            wanda_nm_data = []
+
+            print("Magnitude and WANDA N:M Pruning")
+
+            for nm_test_val in NM_TESTS:
+
+                # Perform Magnitude Pruning (N:M)
+                mag_nm = prune(method="magnitude", model=base_model, nm=nm_test_val, variant=False, 
+                    iterations=ITERATIONS, output_filename=None, dataParams=data_parameters)
+
+                mag_nm_data.extend(mag_nm)
+
+                # Perform WANDA Pruning (N:M)
+                wanda_nm = prune(method="wanda", model=base_model, nm=nm_test_val, variant=False, 
+                    iterations=ITERATIONS, output_filename=None, dataParams=data_parameters)
+
+                wanda_nm_data.extend(wanda_nm)
+
+            # Write the NM data results to a .csv file
+            with open(nmMagFile, "w") as file:
+                writer = csv.DictWriter(file, fieldnames=mag_nm_data[0].keys())
+                writer.writeheader()
+                writer.writerows(mag_nm_data)
+            with open(nmWandaFile, "w") as file:
+                writer = csv.DictWriter(file, fieldnames=wanda_nm_data[0].keys())
+                writer.writeheader()
+                writer.writerows(wanda_nm_data)

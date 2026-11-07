@@ -1,5 +1,6 @@
 import torch
 import torch.nn as nn
+from model_adapter import ModelAdapter
 
 
 class WrappedBERT:
@@ -87,7 +88,9 @@ def prune_magnitude(model, sparsity, nm:tuple[int, int]):
     Adapted from prune_magnitude from the WANDA Repo
     """
 
-    blocks = model.distilbert.transformer.layer
+    adapter = ModelAdapter(model)
+
+    blocks = adapter.get_transformer_blocks()
 
     prune_n, prune_m = nm
 
@@ -158,7 +161,8 @@ def prepare_calibration_input(model, dataloader, device):
 
     Adapted from the WANDA Repo
     """
-    layers = model.distilbert.transformer.layer
+    adapter = ModelAdapter(model)
+    blocks = adapter.get_transformer_blocks()
 
     # dev = model.hf_device_map["model.embed_tokens"]
     # if "model.embed_tokens" in model.hf_device_map:
@@ -170,10 +174,11 @@ def prepare_calibration_input(model, dataloader, device):
     nsamples = len(dataloader)
     first_batch = dataloader[0]
     seqlen = first_batch['input_ids'].shape[1]
+    hidden_size = adapter.get_hidden_size()
     
 
     # Tensor to store the hidden states during calibration
-    inps = torch.zeros((nsamples, seqlen, model.config.dim), dtype=dtype, device=device)
+    inps = torch.zeros((nsamples, seqlen, hidden_size), dtype=dtype, device=device)
     inps.requires_grad = False
     attention_masks = torch.zeros((nsamples, seqlen), dtype=first_batch['attention_mask'].dtype, device=device)
     cache = {'i': 0, 'attention_mask': None}
@@ -203,8 +208,8 @@ def prepare_calibration_input(model, dataloader, device):
             raise ValueError
 
     # Temporarily replace the first transformer layer
-    original_layer = layers[0]
-    layers[0] = Catcher(original_layer)
+    original_layer = blocks[0]
+    blocks[0] = Catcher(original_layer)
 
     with torch.no_grad():
         for batch in dataloader:
@@ -218,7 +223,7 @@ def prepare_calibration_input(model, dataloader, device):
                 pass 
 
     # Restore the transformer layer
-    layers[0] = original_layer
+    blocks[0] = original_layer
 
     # Empty tensor for the transformer layer outputs
     outs = torch.zeros_like(inps)
@@ -239,6 +244,8 @@ def prune_wanda(model, calibration_data, device, sparsity, num_samples, nm:tuple
     model.eval()
     model.to(device)
 
+    adapter = ModelAdapter(model)
+
     prune_n, prune_m = nm
 
     # Original Code
@@ -250,7 +257,7 @@ def prune_wanda(model, calibration_data, device, sparsity, num_samples, nm:tuple
         inps, outs, attention_masks = prepare_calibration_input(model, calibration_data, device)
 
     # Process through each transformer block
-    blocks = model.distilbert.transformer.layer
+    blocks = adapter.get_transformer_blocks()
     for i in range(len(blocks)):
 
         # Get the pruneable layers from the current block
@@ -276,9 +283,8 @@ def prune_wanda(model, calibration_data, device, sparsity, num_samples, nm:tuple
 
         # Collect activation statistics
         for j in range(num_samples):
-            current_mask[0] = attention_masks[j].unsqueeze(0)
             with torch.no_grad():
-                outs[j] = block(inps[j].unsqueeze(0), attn_mask=current_mask[0])[0]
+                outs[j] = adapter.forward_block(block, inps[j].unsqueeze(0), attention_masks[j].unsqueeze(0))
         # Remove the hooks since the activation values have been collected
         for h in handles:
             h.remove()
@@ -351,9 +357,9 @@ def prune_wanda(model, calibration_data, device, sparsity, num_samples, nm:tuple
             layers[name].weight.data[W_mask] = 0  ## set weights to zero 
 
         # Recalculate the outputs of the pruned transformer block
-        for j in range(num_samples):
+        for j in range(inps.shape[0]):
             with torch.no_grad():
-                outs[j] = block(inps[j].unsqueeze(0), attn_mask=attention_masks[j].unsqueeze(0))[0]
+                outs[j] = adapter.forward_block(block, inps[j].unsqueeze(0), attention_masks[j].unsqueeze(0))[0]
         # Swap the input and output buffers
         inps, outs = outs, inps
 
