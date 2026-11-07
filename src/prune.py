@@ -292,7 +292,7 @@ def prune_wanda(model, calibration_data, device, sparsity, num_samples, nm:tuple
         # Calculate the WANDA Importance Scores
         # S_ij = |W_ij| * ||X_j||_2
         for name in layers:
-            print(f"            -> pruning layer {i} name {name}")
+            # print(f"            -> pruning layer {i} name {name}")
 
             # S_ij = |W_ij| * ||X_j||_2
             W_metric = torch.abs(layers[name].weight.data) * torch.sqrt(wrapped_layers[name].scaler_row.reshape((1,-1)))
@@ -344,7 +344,7 @@ def prune_wanda(model, calibration_data, device, sparsity, num_samples, nm:tuple
 
                         # Get the updated mask and sparsity from the new alpha
                         W_mask, cur_sparsity = return_given_alpha(alpha, sort_res, W_metric, tmp_metric, sum_before)
-                    print(f"              -> alpha found {alpha} sparsity {cur_sparsity:.6f}")
+                    # print(f"              -> alpha found {alpha} sparsity {cur_sparsity:.6f}")
 
                 # Basic unstructured pruning
                 else:

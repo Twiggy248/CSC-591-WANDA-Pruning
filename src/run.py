@@ -138,11 +138,14 @@ def consolidateMetrics(results):
 
     # Return the data to be saved
     evalResults = {
-         "average_accuracy": avg_acc,
-         "accuracy_std": acc_std,
-         "average_loss": avg_loss,
-         "loss_std": loss_std,
-         "confusion_matrix_average": avg_conf
+        "average_accuracy": avg_acc,
+        "accuracy_std": acc_std,
+        "average_loss": avg_loss,
+        "loss_std": loss_std,
+        "TN_avg": avg_conf[0, 0].item(),
+        "FP_avg": avg_conf[0, 1].item(),
+        "FN_avg": avg_conf[1, 0].item(),
+        "TP_avg": avg_conf[1, 1].item()
     }
 
     return evalResults
@@ -269,6 +272,8 @@ if __name__ == "__main__":
     elif args.config == 0:
 
         for model_name in SUPPORTED_MODELS:
+
+            print(f"Model in Use: {model_name}")
 
             model_out = f"{outPath}/{model_name}"
             if not os.path.isdir(model_out):

@@ -1,5 +1,25 @@
 from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
+##############################################################
+# OPTIONAL 
+import logging
+
+from transformers import logging as transformers_logging
+from huggingface_hub import logging as hub_logging
+from huggingface_hub.utils import disable_progress_bars
+
+# Only display error-level log messages
+transformers_logging.set_verbosity_error()
+hub_logging.set_verbosity_error()
+
+# Disable progress bars
+transformers_logging.disable_progress_bar()
+disable_progress_bars()
+
+# Suppress warnings from the Hugging Face Hub logger
+logging.getLogger("huggingface_hub").setLevel(logging.ERROR)
+##############################################################
+
 DEFAULT_MODEL_NAME = "distilbert/distilbert-base-uncased-finetuned-sst-2-english"
 MODEL_DIR = "./models"
 
