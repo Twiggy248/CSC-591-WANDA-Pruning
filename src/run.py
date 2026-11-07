@@ -273,6 +273,8 @@ if __name__ == "__main__":
 
         for nm_test_val in NM_TESTS:
 
+            # TODO: Update to consolidate N:M results into a single .csv file for each method
+
             print(f"N:M Magnitude Pruning ({nm_test_val})")
             # Perform Magnitude Pruning (N:M)
             nmMagFile = f"{outPath}/magnitude_nm_{nm_test_val}_eval.csv"

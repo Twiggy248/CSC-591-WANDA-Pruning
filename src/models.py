@@ -3,6 +3,13 @@ from transformers import DistilBertForSequenceClassification, DistilBertTokenize
 MODEL_NAME = "distilbert/distilbert-base-uncased-finetuned-sst-2-english"
 MODEL_DIR = "./models"
 
+# TODO: Update to include options for using
+#   -> "textattack/bert-base-uncased-SST-2"
+#   -> 	textattack/roberta-base-SST-2
+#   -> 	howey/electra-base-sst2
+#   -> 	azizbarank/distilroberta-base-sst2-distilled
+#   -> 	yoshitomo-matsubara/bert-large-uncased-sst2
+
 def load_tokenizer(name=MODEL_NAME):
     tokenizer = DistilBertTokenizerFast.from_pretrained(name, cache_dir=MODEL_DIR)
     return tokenizer

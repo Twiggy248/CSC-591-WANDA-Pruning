@@ -2,3 +2,5 @@
 \temp
 \models
 src/SST-2/
+src/__pycache__/
+src/distilbert_results/
