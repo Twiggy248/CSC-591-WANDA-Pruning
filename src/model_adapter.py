@@ -1,4 +1,5 @@
 import torch
+from transformers.masking_utils import create_bidirectional_mask
 
 class ModelAdapter:
     """
@@ -44,19 +45,15 @@ class ModelAdapter:
         return self.model.config.max_position_embeddings
 
     # Prepare attention mask expected by an individual block
-    def prepare_attention_mask(self, attention_mask):
+    def prepare_attention_mask(self, attention_mask, hidden_states):
 
-        if self.model_type == "distilbert":
-            return attention_mask
-
-        # BERT, RoBERTa and ELECTRA transformer layers use
-        # an extended additive attention mask.
-        return self.base_model.get_extended_attention_mask(attention_mask, attention_mask.shape)
+        # Some BERT-models require a different way to prep the attention mask, so this standardizes it for consistent results
+        return create_bidirectional_mask(config=self.base_model.config, inputs_embeds=hidden_states, attention_mask=attention_mask)
 
     # Execute an individual transformer block
     def forward_block(self, block, hidden_states, attention_mask):
 
-        mask = self.prepare_attention_mask(attention_mask)
+        mask = self.prepare_attention_mask(attention_mask, hidden_states)
 
         if self.model_type == "distilbert":
             outputs = block(hidden_states, attn_mask=mask)
