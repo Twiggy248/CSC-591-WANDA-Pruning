@@ -1,6 +1,6 @@
 \wanda
 \temp
-\models
+src/models
 src/SST-2/
 src/__pycache__/
 src/backup_results/
