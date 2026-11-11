@@ -132,19 +132,16 @@ def singleModelConfGraph(data):
                 os.mkdir(output_path)
 
         # The comparison graphs to produce
-        comparisons = {
-                "magnitude_comparison": ["magnitude", "magnitude_nm"],
-                "wanda_comparison": ["wanda", "wanda_nm", "wanda_var"],
-                "regular_comparison": ["magnitude", "wanda"],
-                "nm_comparison": ["magnitude_nm", "wanda_nm"]}
+        methods = ["magnitude", "magnitude_nm", "wanda", "wanda_nm", "wanda_var"]
 
-        for graph_name, methods in comparisons.items():
+        for method in methods:
+
+            graph_name = f"{model}: {method} Performance" 
             
             fig, ax = plt.subplots(figsize=(10, 6))
 
             # Plot data from specificed pruning methods
-            for method in methods:
-                singleConfPlot(ax, model_data[method], PRUNE_METHOD_TITLES[method])
+            singleConfPlot(ax, model_data[method], PRUNE_METHOD_TITLES[method])
 
             ax.set_title(f"{model}: {graph_name.replace('_', ' ').title()}")
             ax.set_xlabel("Sparsity")
@@ -221,8 +218,6 @@ if __name__ == "__main__":
         os.mkdir(MODELS_GRAPHS_FOLDER)
     if not os.path.isdir(METHODS_GRAPHS_FOLDER):
         os.mkdir(METHODS_GRAPHS_FOLDER)
-    if not os.path.isdir(MATRIX_FOLDER):
-        os.mkdir(MATRIX_FOLDER)
 
     # Create the Per-Model graphs
     singleModelAccGraphs(run_data)
