@@ -1,6 +1,7 @@
 import argparse
 from tarfile import SUPPORTED_TYPES
 import torch
+from tqdm import tqdm
 import numpy as np
 import random
 import os
@@ -65,12 +66,12 @@ def prune(method, model, nm: tuple[int, int], variant, iterations, output_filena
         if method == "magnitude":
             iterations = 1
 
-        for j in range(iterations):
+        for j in tqdm(range(iterations), desc="Iterating..."):
 
-            if (iterations != 1):
-                print(f"        -> Iteration {j}/{iterations}")
-            else:
-                print(f"        -> Pruning...")
+            # if (iterations != 1):
+            #     print(f"        -> Iteration {j}/{iterations}")
+            # else:
+            #     print(f"        -> Pruning...")
 
             calib_data, test_data = get_data(dataParams)
 
@@ -96,7 +97,8 @@ def prune(method, model, nm: tuple[int, int], variant, iterations, output_filena
         header = {
             "sparsity": sparsity,
             "method": method,
-            "nm": nm
+            "prune_n": nm[0],
+            "prune_m": nm[1]
         }
         # sparsity, method, average_accuracy, accuracy_std, average_loss, loss_std, confusion_matrix_average
         data.append(header | general_results)
@@ -117,7 +119,18 @@ def consolidateMetrics(results):
     """
 
     if len(results) == 1:
-        return results[0]
+
+        data = results[0]
+        conf_m = data["confusion_matrix"]
+
+        return {
+            "accuracy": data["accuracy"],
+            "loss": data["loss"],
+            "TN": conf_m[0, 0].item(),
+            "FP": conf_m[0, 1].item(),
+            "FN": conf_m[1, 0].item(),
+            "TP": conf_m[1, 1].item()
+        }
 
     # Calculate accuracy average & std
     all_acc = [result["accuracy"] for result in results]

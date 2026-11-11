@@ -114,6 +114,11 @@ def prune_magnitude(model, sparsity, nm:tuple[int, int]):
                     for ii in range(W_metric.shape[1]):
                         if ii % prune_m == 0:
                             tmp = W_metric[:,ii:(ii+prune_m)].float()
+
+                            # Skip incomplete groups
+                            if tmp.shape[1] < prune_m:
+                                continue
+
                             indices = ii + torch.topk(tmp, prune_n,dim=1, largest=False)[1]
                             W_mask.scatter_(1,indices, True)
                 
@@ -305,6 +310,10 @@ def prune_wanda(model, calibration_data, device, sparsity, num_samples, nm:tuple
                 for ii in range(W_metric.shape[1]):
                     if ii % prune_m == 0:
                         tmp = W_metric[:,ii:(ii+prune_m)].float()
+
+                        if tmp.shape[1] < prune_m:
+                            continue
+                        
                         W_mask.scatter_(1,ii+torch.topk(tmp, prune_n, dim=1, largest=False)[1], True)
             
             # Unstructured Sparsity
