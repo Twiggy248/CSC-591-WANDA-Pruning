@@ -136,7 +136,7 @@ def singleModelConfGraph(data):
 
         for method in methods:
 
-            graph_name = f"{model}: {method} Performance" 
+            graph_name = f"{method} Performance" 
             
             fig, ax = plt.subplots(figsize=(10, 6))
 
@@ -147,7 +147,7 @@ def singleModelConfGraph(data):
             ax.set_xlabel("Sparsity")
             ax.set_ylabel("Confusion Matrix Value")
             ax.set_xlim(0, 1)
-            ax.set_xlim(0, 1)
+            ax.set_ylim(0, 1)
             ax.grid(True, alpha=0.3)
             ax.legend()
 
@@ -219,9 +219,9 @@ if __name__ == "__main__":
     if not os.path.isdir(METHODS_GRAPHS_FOLDER):
         os.mkdir(METHODS_GRAPHS_FOLDER)
 
-    # Create the Per-Model graphs
-    singleModelAccGraphs(run_data)
+    # # Create the Per-Model graphs
+    # singleModelAccGraphs(run_data)
 
-    # Create the Per-Method Graphs
-    singleMethodAccGraphs(run_data)
+    # # Create the Per-Method Graphs
+    # singleMethodAccGraphs(run_data)
     singleModelConfGraph(run_data)
