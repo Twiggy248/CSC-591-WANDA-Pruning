@@ -30,7 +30,9 @@ SUPPORTED_MODELS = {
     "roberta": "textattack/roberta-base-SST-2",
     "electra": "howey/electra-base-sst2",
     "distilroberta": "distilbert/distilroberta-base",
-    "bert-large": "yoshitomo-matsubara/bert-large-uncased-sst2"
+    "bert-large": "yoshitomo-matsubara/bert-large-uncased-sst2",
+    "untuned-bert": "google-bert/bert-base-uncased",
+    "untuned-bert-large": "google-bert/bert-large-uncased"
 }
 
 def load_tokenizer(name=DEFAULT_MODEL_NAME):
