@@ -29,7 +29,7 @@ SUPPORTED_MODELS = {
     "bert": "textattack/bert-base-uncased-SST-2",
     "roberta": "textattack/roberta-base-SST-2",
     "electra": "howey/electra-base-sst2",
-    "distilroberta": "azizbarank/distilroberta-base-sst2-distilled",
+    "distilroberta": "distilbert/distilroberta-base",
     "bert-large": "yoshitomo-matsubara/bert-large-uncased-sst2"
 }
 
