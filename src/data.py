@@ -71,8 +71,7 @@ def get_sst2(nsamples, seqlen, tokenizer, fine_tune = False):
 
         for sample in finetune_set:
         
-            inp = tokenizer(sample["sentence"], return_tensors="pt", 
-                            padding="max_length", truncation=True, max_length=seqlen)
+            inp = tokenizer(sample["sentence"], padding="max_length", truncation=True, max_length=seqlen)
 
             inp["label"] = torch.tensor([sample["label"]])
 
@@ -83,8 +82,7 @@ def get_sst2(nsamples, seqlen, tokenizer, fine_tune = False):
 
         for sample in eval_set:
                 
-            inp = tokenizer(sample["sentence"], return_tensors="pt", 
-                            padding="max_length", truncation=True, max_length=seqlen)
+            inp = tokenizer(sample["sentence"], padding="max_length", truncation=True, max_length=seqlen)
 
             inp["label"] = torch.tensor([sample["label"]])
 

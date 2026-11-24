@@ -1,12 +1,8 @@
-from transformers import AutoModelForSequenceClassification, AutoTokenizer
 import os
 import shutil
 import torch
-from transformers import (
-    Trainer,
-    TrainingArguments,
-    DataCollatorWithPadding
-)
+from transformers import AutoModelForSequenceClassification, AutoTokenizer, Trainer, TrainingArguments
+from transformers.trainer_callback import PrinterCallback
 
 from data import get_loaders
 
@@ -127,7 +123,7 @@ def load_finetuned_model(model_name, dataset_name, device):
     base_model = load_model(model_addr, device)
     base_tokenizer = load_tokenizer(model_addr)
 
-    seqlen = base_model.config.max_position_embeddings
+    seqlen = min(base_model.config.max_position_embeddings, base_tokenizer.model_max_length)
 
     finetune_set, eval_set = get_loaders(name=dataset_name, seqlen=seqlen, tokenizer=base_tokenizer, fine_tune=True)
 
@@ -170,6 +166,9 @@ def load_finetuned_model(model_name, dataset_name, device):
         processing_class=base_tokenizer
     )
 
+    # Optional: Supresses output
+    trainer.remove_callback(PrinterCallback)
+
     # Fine-tune the model
     trainer.train()
 
@@ -189,5 +188,7 @@ def load_finetuned_model(model_name, dataset_name, device):
 
     if device is not None:
         model = model.to(device)
+
+    model.eval()
 
     return trainer.model, trainer.processing_class

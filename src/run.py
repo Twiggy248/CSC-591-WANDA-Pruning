@@ -227,14 +227,15 @@ if __name__ == "__main__":
 
     # Evaluate the baseline model
     if args.config == 1:
+        model_name = args.model
         base_model_name = SUPPORTED_MODELS[args.model]
 
         # If model name starts with "untuned", perform fine tuning for the current dataset
-        if base_model_name.startswith("untuned"):
+        if model_name.startswith("untuned"):
 
             # Either loads a previously fine-tuned model, or performs finetuning 
             # and returns both model and tokenizer
-            base_model, tokenizer = load_finetuned_model(base_model_name, dataset_name, device=device)
+            base_model, tokenizer = load_finetuned_model(model_name, dataset_name, device=device)
         # Load the pre-finetuned model
         else:
             # Load the model
@@ -247,7 +248,9 @@ if __name__ == "__main__":
         nsamples = args.num_samples
     
         # Get the calibration data and test data loaded
-        seqlen = base_model.config.max_position_embeddings
+
+        # Seqlen can be thrown off by RoBERTa's config
+        seqlen = min(base_model.config.max_position_embeddings, tokenizer.model_max_length)
         data_parameters = (nsamples, seqlen, tokenizer)
 
         outputFilename = f"{outPath}/baseline_eval.csv"
@@ -256,14 +259,15 @@ if __name__ == "__main__":
 
     # Magnitude Pruning OR Wanda Pruning
     elif args.config == 2 or args.config == 3:
+        model_name = args.model
         base_model_name = SUPPORTED_MODELS[args.model]
 
         # If model name starts with "untuned", perform fine tuning for the current dataset
-        if base_model_name.startswith("untuned"):
+        if model_name.startswith("untuned"):
 
             # Either loads a previously fine-tuned model, or performs finetuning 
             # and returns both model and tokenizer
-            base_model, tokenizer = load_finetuned_model(base_model_name, dataset_name, device=device)
+            base_model, tokenizer = load_finetuned_model(model_name, dataset_name, device=device)
         # Load the pre-finetuned model
         else:
             # Load the model
@@ -276,7 +280,10 @@ if __name__ == "__main__":
         nsamples = args.num_samples
     
         # Get the calibration data and test data loaded
-        seqlen = base_model.config.max_position_embeddings
+        
+        # Seqlen can be thrown off by RoBERTa's config
+        seqlen = min(base_model.config.max_position_embeddings, tokenizer.model_max_length)
+        
         data_parameters = (nsamples, seqlen, tokenizer)
 
         n_m = (args.n_struct, args.m_struct)
@@ -331,7 +338,10 @@ if __name__ == "__main__":
             nsamples = args.num_samples
         
             # Get the calibration data and test data loaded
-            seqlen = base_model.config.max_position_embeddings
+            
+            # Seqlen can be thrown off by RoBERTa's config
+            seqlen = min(base_model.config.max_position_embeddings, tokenizer.model_max_length)
+            
             data_parameters = (nsamples, seqlen, tokenizer)
 
 
