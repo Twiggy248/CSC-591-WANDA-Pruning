@@ -232,10 +232,13 @@ if __name__ == "__main__":
 
         # If model name starts with "untuned", perform fine tuning for the current dataset
         if model_name.startswith("untuned"):
+            print("Tuning model")
 
             # Either loads a previously fine-tuned model, or performs finetuning 
             # and returns both model and tokenizer
             base_model, tokenizer = load_finetuned_model(model_name, dataset_name, device=device)
+
+            print("Model Tuned!")
         # Load the pre-finetuned model
         else:
             # Load the model
@@ -278,8 +281,6 @@ if __name__ == "__main__":
     
         # Get number of samples to use
         nsamples = args.num_samples
-    
-        # Get the calibration data and test data loaded
         
         # Seqlen can be thrown off by RoBERTa's config
         seqlen = min(base_model.config.max_position_embeddings, tokenizer.model_max_length)
