@@ -8,7 +8,7 @@ import os
 import copy
 import csv
 from data import get_loaders
-from models import load_model, load_tokenizer, MODEL_DIR, SUPPORTED_MODELS
+from models import load_model, load_tokenizer, load_finetuned_model, SUPPORTED_MODELS
 from evaluate import evaluate_model_sst2
 from prune import prune_magnitude, prune_wanda
 
@@ -33,13 +33,15 @@ def set_seed(seed):
     torch.random.manual_seed(seed)
     random.seed(seed)
 
-def get_data(dataParams):
+
+def get_data(dataset, dataParams, fine_tune=False):
 
     nsamples, seqlen, tokenizer = dataParams
 
-    calibration_data, test_data = get_loaders("sst2", nsamples=nsamples, seqlen=seqlen, tokenizer=tokenizer)
+    calibration_data, test_data = get_loaders(dataset, nsamples=nsamples, seqlen=seqlen, tokenizer=tokenizer, fine_tune=fine_tune)
 
     return calibration_data, test_data
+
 
 def prune(method, model, nm: tuple[int, int], variant, iterations, output_filename, dataParams):
     """
@@ -73,7 +75,7 @@ def prune(method, model, nm: tuple[int, int], variant, iterations, output_filena
             # else:
             #     print(f"        -> Pruning...")
 
-            calib_data, test_data = get_data(dataParams)
+            calib_data, test_data = get_data("sst2", dataParams, False)
 
             # Create a copy of the model to be pruned and evaluated
             curr_model = copy.deepcopy(model)
@@ -170,7 +172,7 @@ def evaluateModel(model, device, filepath, data_parameters):
 
     for _ in range(ITERATIONS):
 
-        _, testloader = get_data(data_parameters)
+        _, testloader = get_data("sst2", data_parameters, False)
 
         eval_results = evaluate_model_sst2(model, testloader, device)
 
@@ -191,7 +193,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
 
     parser.add_argument("--config", default=0, type=int, help="Testing Configuration (Default: 0) | 0: all methods tested with default presets, 1: Baseline Evaluation only, 2: Magnitude pruning (no default N:M values), 3: WANDA Pruning (variant default is False)")
-    parser.add_argument("--model", default="distilbert", choices=list(SUPPORTED_MODELS.keys()), type=str, help="Model to use for evaluation and pruning")
+    parser.add_argument("--model", default="distilbert-sst2", choices=list(SUPPORTED_MODELS.keys()), type=str, help="Model to use for evaluation and pruning")
     parser.add_argument("--seed", default=591, type=int, help="Seed for reproducibility")
     parser.add_argument("--num_samples", default=128, type=int, help="The number of dataset samples to process for calibration and testing")
     parser.add_argument("--n_struct", default=2, type=int, help="Value N for N:M Pruning")
@@ -200,6 +202,8 @@ if __name__ == "__main__":
     parser.add_argument("--outputFolder", default="results", type=str , help="Output File path for test results")
 
     args = parser.parse_args()
+
+    dataset_name = "sst2"
 
     # Get the current device info
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -216,10 +220,6 @@ if __name__ == "__main__":
     # Set the seed
     set_seed(args.seed)
 
-    # Check if the Model cache directory needs to be created
-    if not os.path.isdir(MODEL_DIR):
-            os.mkdir(MODEL_DIR)
-
     # Verify the output folder exists
     outPath = args.outputFolder
     if not os.path.isdir(outPath):
@@ -228,12 +228,20 @@ if __name__ == "__main__":
     # Evaluate the baseline model
     if args.config == 1:
         base_model_name = SUPPORTED_MODELS[args.model]
+
+        # If model name starts with "untuned", perform fine tuning for the current dataset
+        if base_model_name.startswith("untuned"):
+
+            # Either loads a previously fine-tuned model, or performs finetuning 
+            # and returns both model and tokenizer
+            base_model, tokenizer = load_finetuned_model(base_model_name, dataset_name, device=device)
+        # Load the pre-finetuned model
+        else:
+            # Load the model
+            base_model = load_model(name=base_model_name, device=device)
         
-        # Load the model
-        base_model = load_model(name=base_model_name, device=device)
-    
-        # Load the tokenizer
-        tokenizer = load_tokenizer(name=base_model_name)
+            # Load the tokenizer
+            tokenizer = load_tokenizer(name=base_model_name)
     
         # Get number of samples to use
         nsamples = args.num_samples
@@ -249,12 +257,20 @@ if __name__ == "__main__":
     # Magnitude Pruning OR Wanda Pruning
     elif args.config == 2 or args.config == 3:
         base_model_name = SUPPORTED_MODELS[args.model]
+
+        # If model name starts with "untuned", perform fine tuning for the current dataset
+        if base_model_name.startswith("untuned"):
+
+            # Either loads a previously fine-tuned model, or performs finetuning 
+            # and returns both model and tokenizer
+            base_model, tokenizer = load_finetuned_model(base_model_name, dataset_name, device=device)
+        # Load the pre-finetuned model
+        else:
+            # Load the model
+            base_model = load_model(name=base_model_name, device=device)
         
-        # Load the model
-        base_model = load_model(name=base_model_name, device=device)
-    
-        # Load the tokenizer
-        tokenizer = load_tokenizer(name=base_model_name)
+            # Load the tokenizer
+            tokenizer = load_tokenizer(name=base_model_name)
     
         # Get number of samples to use
         nsamples = args.num_samples
@@ -288,18 +304,28 @@ if __name__ == "__main__":
 
             print(f"Model in Use: {model_name}")
 
-            model_out = f"{outPath}/{model_name}"
-            if not os.path.isdir(model_out):
-                os.mkdir(model_out)
+            model_data_out = f"{outPath}/{model_name}"
+            if not os.path.isdir(model_data_out):
+                os.mkdir(model_data_out)
 
-            # Load Model
-            base_model_name = SUPPORTED_MODELS[model_name]
+            # If model name starts with "untuned", perform fine tuning for the current dataset
+            if model_name.startswith("untuned"):
+
+                # Either loads a previously fine-tuned model, or performs finetuning 
+                # and returns both model and tokenizer
+                base_model, tokenizer = load_finetuned_model(model_name, dataset_name, device=device)
+
+            # Otherwise load as normal
+            else:
+
+                # Load Model
+                base_model_name = SUPPORTED_MODELS[model_name]
+                
+                # Load the model
+                base_model = load_model(name=base_model_name, device=device)
             
-            # Load the model
-            base_model = load_model(name=base_model_name, device=device)
-        
-            # Load the tokenizer
-            tokenizer = load_tokenizer(name=base_model_name)
+                # Load the tokenizer
+                tokenizer = load_tokenizer(name=base_model_name)
 
             # Get number of samples to use
             nsamples = args.num_samples
@@ -308,34 +334,35 @@ if __name__ == "__main__":
             seqlen = base_model.config.max_position_embeddings
             data_parameters = (nsamples, seqlen, tokenizer)
 
+
             print("Baseline Model")
 
             # Evaluate Baseline Model
-            baselineFile = f"{model_out}/baseline_eval.csv"
+            baselineFile = f"{model_data_out}/baseline_eval.csv"
             evaluateModel(base_model, device, baselineFile, data_parameters)
 
             print("Baseline Magnitude Pruning")
             # Perform Magnitude Pruning (No N:M)
-            plainMagFile = f"{model_out}/magnitude_eval.csv"
+            plainMagFile = f"{model_data_out}/magnitude_eval.csv"
             prune(method="magnitude", model=base_model, nm=(0,0), variant=False, 
                 iterations=ITERATIONS, output_filename=plainMagFile, dataParams=data_parameters)
 
             print("Basline WANDA Pruning")
             # Perform WANDA Pruning (No N:M, No Variant)
-            plainWandaFile = f"{model_out}/wanda_eval.csv"
+            plainWandaFile = f"{model_data_out}/wanda_eval.csv"
             prune(method="wanda", model=base_model, nm=(0,0), variant=False, 
                     iterations=ITERATIONS, output_filename=plainWandaFile, dataParams=data_parameters)
 
             print("Variant WANDA Pruning")
             # Perform WANDA Pruning (No N:M, Variant)
-            varWandaFile = f"{model_out}/wanda_var_eval.csv"
+            varWandaFile = f"{model_data_out}/wanda_var_eval.csv"
             prune(method="wanda", model=base_model, nm=(0,0), variant=True, 
                     iterations=ITERATIONS, output_filename=varWandaFile, dataParams=data_parameters)
 
 
             # Initalize some values for NM testing
-            nmMagFile = f"{model_out}/magnitude_nm_eval.csv"
-            nmWandaFile = f"{model_out}/wanda_nm_eval.csv"
+            nmMagFile = f"{model_data_out}/magnitude_nm_eval.csv"
+            nmWandaFile = f"{model_data_out}/wanda_nm_eval.csv"
             mag_nm_data = []
             wanda_nm_data = []
 
