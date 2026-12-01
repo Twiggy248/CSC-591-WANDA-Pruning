@@ -8,12 +8,13 @@ import os
 import copy
 import csv
 from data import get_loaders
-from models import load_model, load_tokenizer, load_finetuned_model, SUPPORTED_MODELS
+from models import load_model, load_tokenizer, load_finetuned_model, finetune_model, SUPPORTED_MODELS
 from evaluate import evaluate_model_sst2
 from prune import prune_magnitude, prune_wanda
 
 # Device for Torch to use (either cpu or CUDA)
 device = None
+DEFAULT_DATASET = "sst2"
 
 # Default N:M is 2:4
 NM_DEFAULT = (2,4)
@@ -49,9 +50,10 @@ def prune(method, model, nm: tuple[int, int], variant, iterations, output_filena
     Saves the evaluation results to the csv file, {method}_{output_filename}
     """
 
-    nsamples, _, _ = dataParams
+    nsamples, _, tokenizer = dataParams
 
     data = []
+    ft_data = []
 
     if nm == (0, 0):
         sparsities = SPARSITY_TESTS
@@ -63,6 +65,7 @@ def prune(method, model, nm: tuple[int, int], variant, iterations, output_filena
         print(f"    * {sparsity * 100}% Sparsity")
 
         results = []
+        ft_results = []
 
         # Magnitude pruning won't change much, so just do a single iteration
         if method == "magnitude":
@@ -91,8 +94,13 @@ def prune(method, model, nm: tuple[int, int], variant, iterations, output_filena
             eval_results = evaluate_model_sst2(curr_model, test_data, device)
             results.append(eval_results)
 
+            # Finetune the model and evaluate
+            ft_model, _ = finetune_model(curr_model, tokenizer, dataset_name=DEFAULT_DATASET, device=device)
+            ft_eval_results = evaluate_model_sst2(ft_model, test_data, device)
+            ft_results.append(ft_eval_results)
+
             # Free current model from memory
-            del curr_model
+            del curr_model, ft_model
 
         # Consolidate results
         general_results = consolidateMetrics(results)
@@ -105,14 +113,23 @@ def prune(method, model, nm: tuple[int, int], variant, iterations, output_filena
         # sparsity, method, average_accuracy, accuracy_std, average_loss, loss_std, confusion_matrix_average
         data.append(header | general_results)
 
+        ft_general = consolidateMetrics(ft_results)
+        ft_data.append(header | ft_general)
+
     if output_filename is not None:
         # Save data to a csv file
         with open(output_filename, "w") as file:
             writer = csv.DictWriter(file, fieldnames=data[0].keys())
             writer.writeheader()
             writer.writerows(data)
+
+        ft_output = output_filename.replace(".csv", "_ft.csv")
+        with open(ft_output, "w") as file:
+            writer = csv.DictWriter(file, fieldnames=ft_data[0].keys())
+            writer.writeheader()
+            writer.writerows(ft_data)
     else:
-        return data
+        return data, ft_data
 
 
 def consolidateMetrics(results):
@@ -374,24 +391,30 @@ if __name__ == "__main__":
             # Initalize some values for NM testing
             nmMagFile = f"{model_data_out}/magnitude_nm_eval.csv"
             nmWandaFile = f"{model_data_out}/wanda_nm_eval.csv"
+            ft_nmMagFile = f"{model_data_out}/magnitude_nm_eval_ft.csv"
+            ft_nmWandaFile = f"{model_data_out}/wanda_nm_eval_ft.csv"
             mag_nm_data = []
             wanda_nm_data = []
+            ft_mag_nm_data = []
+            ft_wanda_nm_data = []
 
             print("Magnitude and WANDA N:M Pruning")
 
             for nm_test_val in NM_TESTS:
 
                 # Perform Magnitude Pruning (N:M)
-                mag_nm = prune(method="magnitude", model=base_model, nm=nm_test_val, variant=False, 
+                mag_nm, ft_mag_nm = prune(method="magnitude", model=base_model, nm=nm_test_val, variant=False, 
                     iterations=ITERATIONS, output_filename=None, dataParams=data_parameters)
 
                 mag_nm_data.extend(mag_nm)
+                ft_mag_nm_data.extend(ft_mag_nm)
 
                 # Perform WANDA Pruning (N:M)
-                wanda_nm = prune(method="wanda", model=base_model, nm=nm_test_val, variant=False, 
+                wanda_nm, ft_wanda_nm = prune(method="wanda", model=base_model, nm=nm_test_val, variant=False, 
                     iterations=ITERATIONS, output_filename=None, dataParams=data_parameters)
 
                 wanda_nm_data.extend(wanda_nm)
+                ft_wanda_nm_data.extend(ft_wanda_nm)
 
             # Write the NM data results to a .csv file
             with open(nmMagFile, "w") as file:
@@ -402,3 +425,11 @@ if __name__ == "__main__":
                 writer = csv.DictWriter(file, fieldnames=wanda_nm_data[0].keys())
                 writer.writeheader()
                 writer.writerows(wanda_nm_data)
+            with open(ft_nmMagFile, "w") as file:
+                writer = csv.DictWriter(file, fieldnames=ft_mag_nm_data[0].keys())
+                writer.writeheader()
+                writer.writerows(ft_mag_nm_data)
+            with open(ft_nmWandaFile, "w") as file:
+                writer = csv.DictWriter(file, fieldnames=ft_wanda_nm_data[0].keys())
+                writer.writeheader()
+                writer.writerows(ft_wanda_nm_data)
