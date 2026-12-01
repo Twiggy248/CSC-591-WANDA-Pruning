@@ -219,9 +219,9 @@ if __name__ == "__main__":
     if not os.path.isdir(METHODS_GRAPHS_FOLDER):
         os.mkdir(METHODS_GRAPHS_FOLDER)
 
-    # # Create the Per-Model graphs
-    # singleModelAccGraphs(run_data)
+    # Create the Per-Model graphs
+    singleModelAccGraphs(run_data)
 
-    # # Create the Per-Method Graphs
-    # singleMethodAccGraphs(run_data)
+    # Create the Per-Method Graphs
+    singleMethodAccGraphs(run_data)
     singleModelConfGraph(run_data)
