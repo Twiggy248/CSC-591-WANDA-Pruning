@@ -41,15 +41,13 @@ SUPPORTED_MODELS = {
 
     # Untuned models
     
-    # # BERT
-    # "untuned-bert-cased": "google-bert/bert-base-cased",
-    # "untuned-bert-large-cased": "google-bert/bert-large-cased",
+    # BERT
     "untuned-bert": "google-bert/bert-base-uncased",
-    "untuned-bert-large": "google-bert/bert-large-uncased",
+    # "untuned-bert-large": "google-bert/bert-large-uncased",
 
     # RoBERTa
     "untuned-roberta": "FacebookAI/roberta-base",
-    "untuned-roberta-large": "FacebookAI/roberta-large",
+    # "untuned-roberta-large": "FacebookAI/roberta-large",
 
     # ELECTRA
     "untuned-electra": "google/electra-base-discriminator",
@@ -59,7 +57,6 @@ SUPPORTED_MODELS = {
 
     # DistilBERT
     "untuned-distilbert" : "distilbert/distilbert-base-uncased",
-    # "untuned-distilbert-cased": "distilbert/distilbert-base-cased",
 }
 
 # Default values for Finetuning
